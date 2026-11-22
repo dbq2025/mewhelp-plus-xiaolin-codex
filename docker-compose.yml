@@ -1,3 +1,5 @@
+name: mewhelp
+
 services:
   mysql:
     image: mysql:8   # 8.4 系;dev 数据卷自 ch02 起就是 8.4 的数据文件,钉 8.0 会拒绝降级启动
@@ -6,7 +8,7 @@ services:
       MYSQL_ROOT_PASSWORD: root
       MYSQL_DATABASE: mewhelp
     ports:
-      - "3306:3306"
+      - "3307:3306"
     volumes:
       - mewhelp-mysql-data:/var/lib/mysql
       - ./sql:/docker-entrypoint-initdb.d:ro   # 首启按文件名序执行 ch02-ddl.sql → ch02-seed.sql
@@ -35,7 +37,7 @@ services:
       retries: 3
 
   minio:
-    image: minio/minio:RELEASE.2024-05-28T17-19-04Z
+    image: pgsty/silo:latest
     container_name: mewhelp-milvus-minio
     environment:
       MINIO_ACCESS_KEY: minioadmin

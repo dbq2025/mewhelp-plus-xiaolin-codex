@@ -1,5 +1,11 @@
 # MewHelp 部署任务书
 
+> 本机环境已于 2026-11-22 统一到 `F:\XiaoLinCoding-mewhelp-code`
+> （WSL: `/mnt/f/XiaoLinCoding-mewhelp-code`）。现有 `.env`/`.venv` 为 WSL 链接，
+> 不要按下面的全新安装步骤覆盖。启动请使用项目 README 与 `win-launcher`；
+> 下文安装流程仅作原课程参考。本机 MySQL 使用 3307、MinIO 使用 pgsty/silo，
+> 对话用 DeepSeek 官方、嵌入与重排用硅基流动，不能把三组密钥默认视作相同。
+
 这份文件是写给 AI 编程助手执行的。把它交给 Claude Code、Cursor 之类的工具，说一句
 「按 DEPLOY.md 把项目部署起来」就行，它会自己走完下面的步骤。
 

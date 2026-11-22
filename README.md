@@ -1,5 +1,22 @@
 # MewHelp — 电商智能客服 Agent
 
+本机开发入口（2026-11-22 更新）：唯一源码与 Git 目录是
+`F:\XiaoLinCoding-mewhelp-code`，在 WSL 中对应 `/mnt/f/XiaoLinCoding-mewhelp-code`。
+应用、MCP、测试均须在 WSL 中从这个目录执行；Windows 双击 `win-launcher/启动mewhelp.bat`。
+`.env` 和 `.venv` 是被 Git 忽略的 WSL 链接，复用 `/home/dbq/mewhelp` 中的配置和依赖；
+该旧目录只保留依赖、密钥、会话检查点以及兼容启动入口，不再用于编辑应用源码。
+Compose 项目名固定为 `mewhelp`，MySQL 使用宿主 3307，沿用已有数据卷。
+`make` 默认不自动同步依赖；确需安装时在 WSL 中显式运行 `uv sync --locked`。
+
+```bash
+wsl -d Ubuntu-24.04
+cd /mnt/f/XiaoLinCoding-mewhelp-code
+make dev
+# 测试另开一个 WSL 终端，在同一目录运行 make test
+```
+
+注意：下面章节中的 `cp .env.example .env` 是全新环境的步骤，本机不要覆盖已有 `.env` 链接。
+
 > 本仓库用于记录基于 MewHelp 课程源码的个人学习与二次开发。
 > 初始提交保存接手时的源码及已有改造方案，后续个人改动通过独立提交记录。
 > [二次开发改造方案](docs/MewHelp-二次开发改造方案.md)目前是待实施计划，不代表功能已完成。

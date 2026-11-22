@@ -10,6 +10,27 @@ from app.main import app
 from app.schemas.extract import AfterSalesTicket
 
 
+def test_extractor_uses_function_calling_without_dependency_override(monkeypatch):
+    """Exercise the real chain: the upstream rejects the default json_schema mode."""
+    ticket = AfterSalesTicket(
+        order_id="1001", request_type="退款", expected_solution="商品损坏申请退款"
+    )
+
+    class ToolCallingModel:
+        def with_structured_output(self, schema, *, method):
+            assert schema is AfterSalesTicket
+            assert method == "function_calling"
+            return RunnableLambda(lambda _: ticket)
+
+    monkeypatch.setattr("app.core.llm.get_chat_model", lambda **_: ToolCallingModel())
+    response = TestClient(app).post(
+        "/api/extract", json={"text": "演示订单1001商品损坏申请退款"}
+    )
+    assert response.status_code == 200
+    assert response.json()["order_id"] == "1001"
+    assert response.json()["request_type"] == "退款"
+
+
 def override(runnable):
     app.dependency_overrides[extract_api.get_extractor] = lambda: runnable
     return TestClient(app)

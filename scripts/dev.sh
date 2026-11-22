@@ -10,12 +10,19 @@ cd "$(dirname "$0")/.."
 # Python 强制 UTF-8。中文 Windows 默认编码是 GBK,读本仓库里带中文的 markdown / jsonl
 # (知识库、评估集)会抛 UnicodeDecodeError。这个变量必须在 Python 启动前设好,写进 .env 太晚。
 export PYTHONUTF8=1
+export PATH="$HOME/.local/bin:$PATH"
+export UV_NO_SYNC=1
 
 if [ ! -f .env ]; then
   echo "缺少 .env,请 cp .env.example .env 并填入 token" >&2
   exit 1
 fi
 set -a; source .env; set +a
+
+if [ ! -x .venv/bin/python ]; then
+  echo "缺少 WSL 虚拟环境,请先配置 .venv;启动器不会自动安装依赖" >&2
+  exit 1
+fi
 
 # --- preflight:确保依赖基建活着(Colima → 容器 → Milvus 就绪)---
 # 没有这步的话,Docker VM 一挂,应用只打个「Milvus 预热异常,继续启动」的非致命
@@ -40,11 +47,13 @@ for _ in $(seq 1 60); do
   sleep 3
 done
 if [ "$MILVUS_READY" -ne 1 ]; then
-  echo "Milvus 90s 内未就绪,退出(知识类问答会不可用)" >&2
+  echo "Milvus 180s 内未就绪,退出(知识类问答会不可用)" >&2
   exit 1
 fi
 echo "Milvus OK"
 
 make mcp-up   # ch08: 物流/售后 MCP Server(独立进程 :8101/:8102)
 
-uv run uvicorn app.main:app --port 8000
+# 前台结束时只清理本项目的 MCP;容器由停止器显式停止。
+trap '.venv/bin/python scripts/win/processes.py --mcp-only' EXIT
+.venv/bin/python -m uvicorn app.main:app --port 8000
