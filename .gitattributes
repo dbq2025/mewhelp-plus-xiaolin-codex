@@ -1,3 +1,6 @@
+# 自动识别文本，统一使用 LF；二进制文件不转换。
+* text=auto eol=lf
+
 # shell 脚本必须是 LF 行尾。
 #
 # scripts/*.sh 曾经带着 CRLF 提交进来过，学员在 macOS / Linux / WSL 上解压压缩包后，
