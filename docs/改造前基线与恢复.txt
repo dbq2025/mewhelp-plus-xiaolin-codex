@@ -1,0 +1,54 @@
+MewHelp 改造前基线与恢复（2026-11-24）
+
+运行入口
+唯一代码目录 F:\XiaoLinCoding-mewhelp-code，WSL /mnt/f/XiaoLinCoding-mewhelp-code。
+使用 win-launcher/启动mewhelp.bat 和 停止mewhelp.bat。
+应用8000、物流MCP8101、售后MCP8102、分类器8110、MySQL3307、Milvus19530。
+Langfuse 使用已配置的日本云端，不需要启动本地观测服务。
+
+本轮修复
+意图结构化工具使用 IntentClassification，避免前导下划线被上游转义。
+售后查询走 business 工具路由，退款退货才进入 refund_flow。
+流式/非流式 resume 从 checkpoint 继承意图到 trace metadata/tags。
+成本报表识别 metadata.intent；无标签但有用量的 trace 显示为“未归类”，不再丢弃。
+基础运费按用户确认统一为6元，满99元包邮，偏远地区另加12元，会员基础运费权益同步。
+评估期望、课程种子FAQ、采集样例同步，现有知识库通过 kb-repatch 原位更新并重嵌，未清库。
+
+代码回退
+本轮开始前49项已有改动已保存在：
+.local-ml/repair-20261124/before/source/，当时状态见 before/status.txt。
+本轮另外触碰的原先干净文件也在该目录保留了修改前版本。
+需要撤销本轮某项修改时先停止应用、保存后续自己的改动，再将备份中的对应文件单独复制回来。
+不要使用 git reset --hard 来撤销本轮，因为起始工作区已经有大量未提交修复。
+修复验收后的稳定提交可用 git log -1 查看。之后做新业务请从该提交建立分支，保留 main 基线。
+本轮只创建本地提交，不包含 GitHub 推送授权。
+
+本机数据与模型备份（全部被 Git 忽略，含密钥，不能上传到仓库）
+.local-ml/repair-20261124/before/runtime/mysql.sql：修复前完整业务库逻辑备份，包含 CREATE/USE mewhelp。
+同目录 env.secret：原配置保密副本。
+同目录 checkpoints.sqlite：通过 SQLite backup API 获取的一致会话状态。
+同目录 model/、onnx/：部署前模型和ONNX文件副本。
+同目录 knowledge-pairs.json：修复前知识问答内容辅助核对。
+.local-ml/repair-20261124/stable/：修复后 SQL、检查点、模型与文件版本清单。
+这些是本机恢复资料，不是远程灾备；F盘损坏会同时丢失源码外的备份。
+
+恢复顺序（需要恢复时再执行，不是日常启动步骤）
+1. 先保存新增开发代码与数据，停止应用和MCP；不要删除 Docker volumes。
+2. 切换到所需稳定代码版本，确认 .env 与应用 .venv 链接仍指向现有 WSL 资源。
+3. 仅当数据库确实需要恢复时，核对 SQL 内容及目标库后使用选定备份恢复。
+   mysql.sql 含固定 mewhelp 库名，会覆盖对应数据，不能直接拿它导入另一数据库做隔离演练。
+4. 同步恢复匹配的 SQLite checkpoint；不能将另一时刻的会话ID直接与当前数据库混用。
+5. 若 Milvus 数据卷完好，直接核对知识id和内容；若向量库丢失，保留SQL作为权威源，
+   将需要重建的知识标记 pending 后运行向量化。该过程需要已配置的嵌入API，不是完全离线恢复。
+   本轮保留的是逻辑知识备份，未声称制作了Docker全部物理卷快照。
+6. 模型文件异常时，先保留当前文件，再从 before/runtime/model 与 onnx 恢复。
+   使用 make classifier-down classifier-up 重新加载，并核对健康接口中的模型哈希。
+7. 用原启动器启动，验证知识52条、分类器9/9、原会话续聊、退款选单及工单取消。
+
+环境边界
+.env、应用.venv和运行中的SQLite仍复用 /home/dbq/mewhelp 下的既有资源。
+F盘是唯一代码目录，但复制F目录到新电脑不等于完整部署；需要单独复建WSL依赖、配置与Docker数据。
+独立训练环境与新缓存均位于F盘项目.local-ml，复建依赖使用 scripts/ch10/install_ml.sh。
+分类器是离线主题归类器，不负责在线九类业务意图识别。
+订单/物流仍是课程模拟，退款仅建工单，转人工为前端模拟，认证和真实业务状态机留待二次开发。
+自动飞轮调度尚未开启；当前沿用手动运行和人工审核。

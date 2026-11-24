@@ -6,18 +6,21 @@
 起停:make classifier-up / classifier-down(仓库惯例 nohup + pid 文件)。"""
 import json
 import pathlib
+import hashlib
 
 import numpy as np
 import onnxruntime as ort
 import uvicorn
 from fastapi import FastAPI
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 from tokenizers import Tokenizer
 
 from app.core.taxonomy import TOPIC_NAMES
 from scripts.ch10.inference_lib import apply_threshold
 
 DIR = pathlib.Path("data/ch10/onnx")
+if json.loads((DIR / "labels.json").read_text(encoding="utf-8")) != list(TOPIC_NAMES):
+    raise RuntimeError("ONNX label order differs from taxonomy; export the current model again")
 
 app = FastAPI(title="mewhelp ch10 topic classifier")
 _sess = ort.InferenceSession(str(DIR / "model.onnx"), providers=["CPUExecutionProvider"])
@@ -25,15 +28,24 @@ _tok = Tokenizer.from_file(str(DIR / "tokenizer.json"))
 _tok.enable_truncation(max_length=128)
 _tok.enable_padding(pad_id=0, pad_token="[PAD]")
 _threshold: float = json.loads((DIR / "threshold.json").read_text())["threshold"]
+with (DIR / "model.onnx").open("rb") as stream:
+    _model_sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 class ClassifyIn(BaseModel):
-    texts: list[str]
+    texts: list[str] = Field(max_length=500)
+
+    @field_validator("texts")
+    @classmethod
+    def reject_blank_questions(cls, texts):
+        if any(not text.strip() for text in texts):
+            raise ValueError("Question text must not be blank")
+        return texts
 
 
 @app.get("/healthz")
 def healthz():
-    return {"ok": True}
+    return {"ok": True, "model_sha256": _model_sha256, "threshold": _threshold}
 
 
 @app.post("/classify")
@@ -53,7 +65,7 @@ def classify(body: ClassifyIn):
     for row, pred in zip(probs, preds):
         labels = [TOPIC_NAMES[i] for i in range(len(pred)) if pred[i]]
         results.append({"labels": labels,
-                        "scores": {TOPIC_NAMES[i]: round(float(p), 4)
+                        "scores": {TOPIC_NAMES[i]: float(p)
                                    for i, p in enumerate(row)}})
     return {"results": results}
 

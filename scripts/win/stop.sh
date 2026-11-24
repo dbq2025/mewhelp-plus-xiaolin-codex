@@ -9,6 +9,7 @@ if [ "${1:-}" = "--dry" ]; then
   docker compose ps
   exit 0
 fi
+.venv/bin/python -B scripts/ch10/service.py stop
 .venv/bin/python scripts/win/processes.py
 if docker info >/dev/null 2>&1; then
   docker compose stop

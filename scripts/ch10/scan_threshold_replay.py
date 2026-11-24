@@ -9,7 +9,10 @@
 import datetime as dt
 import json
 import pathlib
+import hashlib
 import urllib.request
+import numpy as np
+from scripts.ch10.inference_lib import apply_threshold
 
 VAL = "data/ch10/dataset/val.jsonl"
 MODEL_THRESHOLD = pathlib.Path("data/ch10/model/threshold.json")
@@ -34,9 +37,9 @@ def main() -> None:
     for i in range(9):
         t = 0.30 + i * 0.05
         tp = fp = fn = 0
-        for p_row, g_row in zip(probs, gold):
-            for p, g in zip(p_row, g_row):
-                hit = p >= t
+        predictions = apply_threshold(np.asarray(probs), t)
+        for p_row, g_row in zip(predictions, gold):
+            for hit, g in zip(p_row, g_row):
                 if hit and g: tp += 1
                 elif hit: fp += 1
                 elif g: fn += 1
@@ -57,6 +60,8 @@ def main() -> None:
         "in_use_threshold": in_use,
         # 一致 = 重演选出的线与 threshold.json 里在用的线是同一条(扫描可复算的实证)
         "consistent": in_use is not None and abs(in_use - best_t) < 1e-9,
+        "model_sha256": hashlib.sha256(pathlib.Path("data/ch10/model/model.safetensors").read_bytes()).hexdigest(),
+        "val_sha256": hashlib.sha256(pathlib.Path(VAL).read_bytes()).hexdigest(),
     }, ensure_ascii=False, indent=2), encoding="utf-8")
 
 

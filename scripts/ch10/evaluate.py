@@ -8,6 +8,7 @@
 import datetime as dt
 import json
 import pathlib
+import hashlib
 
 import numpy as np
 import torch
@@ -102,6 +103,10 @@ def main() -> None:
     (REPORTS / "error_samples.md").write_text("\n".join(err), encoding="utf-8")
 
     report = {
+        "model_sha256": hashlib.sha256((MODEL_DIR / "model.safetensors").read_bytes()).hexdigest(),
+        "test_sha256": hashlib.sha256(TEST.read_bytes()).hexdigest(),
+        "dataset_source": json.loads(pathlib.Path("data/ch10/corpus_manifest.json").read_text(encoding="utf-8"))
+                          if pathlib.Path("data/ch10/corpus_manifest.json").exists() else None,
         "ran_at": dt.datetime.now().isoformat(timespec="seconds"),
         "test_size": len(samples),
         "threshold": threshold,

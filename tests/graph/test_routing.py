@@ -17,7 +17,7 @@ from app.graph.routing import (
     ("其他", "fallback_script"),
     ("商品咨询", "knowledge"),
     ("退款退货", "refund_flow"),
-    ("售后", "refund_flow"),
+    ("售后", "business"),
     ("人工", "business"),
     ("物流", "business"),
     ("订单", "business"),

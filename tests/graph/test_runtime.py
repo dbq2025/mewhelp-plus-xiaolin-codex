@@ -190,7 +190,13 @@ async def test_resume_turn_drives_command(monkeypatch, no_summary_task):
     seen = {}
 
     class FakeGraph:
+        async def aget_state(self, config):
+            from types import SimpleNamespace
+            return SimpleNamespace(values={"intent": "退款退货"})
+
         async def ainvoke(self, inp, config):
+            assert config["metadata"]["intent"] == "退款退货"
+            assert config["tags"] == ["intent:退款退货"]
             seen["is_command"] = isinstance(inp, Command)
             seen["resume"] = getattr(inp, "resume", None)
             return {"answer": "这一单可以退款", "messages": []}
@@ -201,3 +207,20 @@ async def test_resume_turn_drives_command(monkeypatch, no_summary_task):
     out = await runtime.resume_turn(5, "1001")
     assert seen["is_command"] and seen["resume"] == "1001"
     assert out["conversation_id"] == 5 and out["state"]["answer"] == "这一单可以退款"
+
+
+@pytest.mark.asyncio
+async def test_stream_resume_inherits_intent(monkeypatch, no_summary_task):
+    from types import SimpleNamespace
+    async def fake_get(cid): return object()
+    class FakeGraph:
+        async def aget_state(self, config):
+            return SimpleNamespace(values={"intent": "人工"})
+        async def astream(self, inp, config, **kwargs):
+            assert config['metadata']['intent'] == '人工'
+            assert config['tags'] == ['intent:人工']
+            yield 'updates', {}
+    monkeypatch.setattr(runtime.repository, 'get_conversation', fake_get)
+    monkeypatch.setattr(runtime, 'get_graph', lambda: FakeGraph())
+    events = [event async for event in runtime.stream_resume(5, {'confirmed': False})]
+    assert events[-1] == {'type': 'done', 'conversation_id': 5}

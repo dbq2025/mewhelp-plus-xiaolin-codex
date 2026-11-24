@@ -5,8 +5,26 @@
 """ch10 数据流水线纯函数:脱敏、去重、分层划分。不碰网络与 DB,可单测。"""
 import random
 import re
+import unicodedata
 
 from app.core.taxonomy import LABEL2ID
+
+
+def canonical_text(text: str) -> str:
+    """识别大小写、全半角、空白和标点造成的同句变体。"""
+    return "".join(ch for ch in unicodedata.normalize("NFKC", text).casefold() if ch.isalnum())
+
+
+def dedupe_for_split(samples: list[dict]) -> list[dict]:
+    seen = {}
+    for sample in samples:
+        key = canonical_text(sample["text"])
+        if not key:
+            raise ValueError("语料含无有效文字的样本")
+        if key in seen and set(sample["labels"]) != set(seen[key]["labels"]):
+            raise ValueError("同句变体标签冲突，必须先复核再划分")
+        seen.setdefault(key, sample)
+    return list(seen.values())
 
 _PHONE = re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)")   # 前后不能还是数字:防止咬掉长单号的子串
 _LONG_DIGITS = re.compile(r"\d{10,}")            # 订单号/运单号一类长数字串
@@ -38,6 +56,14 @@ def split_dataset(samples: list[dict], seed: int = 42) -> tuple[list, list, list
     """80/10/10 分层划分:按标签组合分层;组合样本 <10 条的并进其 label id 最小
     标签的单标签层,保证小类目不至于在验证/测试里绝迹。层内 <3 条全给训练集。"""
     rng = random.Random(seed)
+    seen: set[str] = set()
+    for s in samples:
+        text = canonical_text(s["text"])
+        if not text or text in seen:
+            raise ValueError("划分前必须移除空文本和重复文本，避免跨集合泄漏")
+        if not s["labels"] or any(lb not in LABEL2ID for lb in s["labels"]):
+            raise ValueError("样本包含空标签或未知类目")
+        seen.add(text)
     combos: dict[tuple, list[dict]] = {}
     for s in samples:
         key = tuple(sorted(s["labels"], key=LABEL2ID.get))

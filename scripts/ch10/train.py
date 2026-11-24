@@ -7,14 +7,17 @@
 HF 下载不通时:HF_ENDPOINT=https://hf-mirror.com make ch10-train。"""
 import json
 import pathlib
+import hashlib
+import importlib.metadata
 
 import numpy as np
 from sklearn.metrics import f1_score
 from transformers import (AutoModelForSequenceClassification, AutoTokenizer,
-                          EarlyStoppingCallback, Trainer, TrainerCallback,
+                          Trainer, TrainerCallback,
                           TrainingArguments, default_data_collator)
 
 from app.core.taxonomy import ID2LABEL, LABEL2ID, NUM_CLASSES
+from scripts.ch10.inference_lib import apply_threshold
 
 BASE = "hfl/chinese-roberta-wwm-ext"
 DATA = pathlib.Path("data/ch10/dataset")
@@ -42,33 +45,39 @@ def encode(samples: list[dict], tokenizer) -> list[dict]:
 
 def compute_metrics(eval_pred):
     logits, labels = eval_pred
-    preds = (1 / (1 + np.exp(-logits)) >= 0.5).astype(int)
+    preds = apply_threshold(1 / (1 + np.exp(-logits)), 0.5)
     return {"micro_f1": f1_score(labels, preds, average="micro", zero_division=0),
             "macro_f1": f1_score(labels, preds, average="macro", zero_division=0)}
 
 
 class BestInMemory(TrainerCallback):
-    """最优权重快照进内存,全程零磁盘 checkpoint。
-    本机磁盘只剩几百 MB:Trainer 的 save/rotate 峰值要 2-3 份权重(实测两次撞满盘),
-    改为 on_evaluate 时把更优的 state_dict 复制到 CPU 内存,训练完回填、只落一次盘。"""
+    """自行维护最佳权重和连续两轮无提升的早停，不依赖磁盘 checkpoint 状态。"""
 
     def __init__(self, model):
         self.model = model
         self.best_metric = -1.0
         self.best_state = None
+        self.bad_epochs = 0
 
     def on_evaluate(self, args, state, control, metrics=None, **kwargs):
         score = (metrics or {}).get("eval_micro_f1", -1.0)
         if score > self.best_metric:
+            self.bad_epochs = 0
             self.best_metric = score
             self.best_state = {k: v.detach().to("cpu", copy=True)
                                for k, v in self.model.state_dict().items()}
+        else:
+            self.bad_epochs += 1
+            if self.bad_epochs >= 2:
+                control.should_training_stop = True
 
 
 def main() -> None:
-    tokenizer = AutoTokenizer.from_pretrained(BASE)
+    local_base = pathlib.Path("data/ch10/base_model")
+    source = str(local_base) if (local_base / "download_manifest.json").exists() else BASE
+    tokenizer = AutoTokenizer.from_pretrained(source)
     model = AutoModelForSequenceClassification.from_pretrained(
-        BASE, num_labels=NUM_CLASSES, problem_type="multi_label_classification",
+        source, num_labels=NUM_CLASSES, problem_type="multi_label_classification",
         id2label=ID2LABEL, label2id=LABEL2ID)
     train_ds = encode(load_jsonl(DATA / "train.jsonl"), tokenizer)
     val_ds = encode(load_jsonl(DATA / "val.jsonl"), tokenizer)
@@ -84,6 +93,8 @@ def main() -> None:
         metric_for_best_model="micro_f1",         # EarlyStopping 盯它
         greater_is_better=True,
         logging_steps=20,
+        seed=42,
+        data_seed=42,
         report_to="none",
     )
     best_cb = BestInMemory(model)
@@ -93,7 +104,7 @@ def main() -> None:
         processing_class=tokenizer,               # v5:tokenizer= 已改名
         data_collator=default_data_collator,
         compute_metrics=compute_metrics,
-        callbacks=[EarlyStoppingCallback(early_stopping_patience=2), best_cb],
+        callbacks=[best_cb],
     )
     trainer.train()
     if best_cb.best_state is not None:            # 回填验证集最优权重(替代 load_best_model_at_end)
@@ -105,12 +116,26 @@ def main() -> None:
     gold = np.array([d["labels"] for d in val_ds])
     best_t, best_f1 = 0.5, -1.0
     for t in np.arange(0.30, 0.71, 0.05):
-        f1 = f1_score(gold, (probs >= t).astype(int), average="micro", zero_division=0)
+        f1 = f1_score(gold, apply_threshold(probs, float(t)), average="micro", zero_division=0)
         if f1 > best_f1:
             best_t, best_f1 = round(float(t), 2), float(f1)
     OUT.mkdir(parents=True, exist_ok=True)
     trainer.save_model(OUT)
     tokenizer.save_pretrained(OUT)
+    trainer.state.save_to_json(str(OUT / "trainer_state.json"))
+    (OUT / "training_manifest.json").write_text(json.dumps({
+        "base_model": BASE,
+        "base_download": json.loads((local_base / "download_manifest.json").read_text(encoding="utf-8"))
+                         if (local_base / "download_manifest.json").exists() else None,
+        "base_revision": getattr(model.config, "_commit_hash", None),
+        "seed": 42,
+        "versions": {p: importlib.metadata.version(p) for p in ("torch", "transformers", "accelerate")},
+        "dataset_sha256": {name: hashlib.sha256((DATA / f"{name}.jsonl").read_bytes()).hexdigest()
+                           for name in ("train", "val")},
+        "train_size": len(train_ds), "val_size": len(val_ds),
+        "best_val_micro_f1": best_cb.best_metric,
+        "threshold_policy": "sigmoid_then_threshold_with_argmax_fallback",
+    }, ensure_ascii=False, indent=2), encoding="utf-8")
     (OUT / "threshold.json").write_text(
         json.dumps({"threshold": best_t, "val_micro_f1": best_f1}))
     print(f"最优阈值 {best_t},验证集 micro-F1 {best_f1:.4f};模型已存 {OUT}")

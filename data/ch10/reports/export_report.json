@@ -1,9 +1,11 @@
 {
-  "ran_at": "2026-07-28T18:23:09",
-  "checked": 161,
+  "ran_at": "2026-11-24T11:23:26",
+  "checked": 335,
   "mismatch": 0,
   "passed": true,
   "onnx_path": "data/ch10/onnx/model.onnx",
-  "onnx_bytes": 409354806,
-  "opset": 17
+  "onnx_bytes": 409347031,
+  "opset": 17,
+  "model_sha256": "e44e1df578d054399796e33787910d6c7e4b9b3ce28be521ac6e210c3a3bcdf4",
+  "onnx_sha256": "3a4b5737edb207846d04f65f0986b8f8b81f7173660a842b40b24bfed125c74a"
 }

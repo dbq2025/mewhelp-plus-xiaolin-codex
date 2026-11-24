@@ -1,5 +1,6 @@
 .venv/
 .venv
+.local-ml/
 __pycache__/
 *.pyc
 .env

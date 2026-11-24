@@ -3,14 +3,13 @@
 # Agent网站：xiaolinnote.com
 # 简历模版：jianli.xiaolinnote.com
 """ch09 Cost Control:按意图统计 token 花销(README:「按意图把 token 分堆一算,
-哪类意图最烧钱立马现形」)。数据源 = Langfuse Metrics API(意图在 classify_intent 打成 intent:xxx tag)。
+哪类意图最烧钱立马现形」)。数据源 = Langfuse Observations API v2。
 运行:make cost-report(DAYS=N 窗口天数,默认 7;需 Langfuse 在跑且 .env 配好三变量)。
 产物:data/ch09/reports/cost_by_intent.{txt,json};「观测与成本」页只读这份 json,不另算一份。
 
-实测口径(自部署 Langfuse v3.218,SDK 走 api.legacy.metrics_v1 的 v1 端点;
-v4 typed client 的 metrics 需 server v4 write mode):v1 只开放 observations/scores 视图
-(traces 视图不可用),故按 observations 视图以 tags+traceId 分组拉明细,
-客户端聚合出「请求数(trace 数)× 总 tokens」;未打 intent tag 的老 trace 不计入。
+云端已停止提供 v1 查询端点。按时间范围与游标分页读取 v2 observations,
+以 traceId 关联意图事件和模型用量,统计「请求数(trace 数)× 总 tokens」。
+未包含意图标记的模型调用记为“未归类”，保证用量可核对；读取失败不覆盖历史报告。
 说明:自定义模型名(glm-5.2 等)在 Langfuse 无内置单价,统计以 token 数为准;
 要看钱在 Langfuse 界面配模型单价即可,不在本脚本范围。
 """
@@ -45,15 +44,46 @@ def _rows_of(resp) -> list[dict]:
 
 
 def _query(client, frm: str, to: str) -> list[dict]:
-    """observations 视图按 (tags, traceId) 分组拉 token 明细,一行≈一条 trace 在某 tag 下的用量。"""
-    resp = client.api.legacy.metrics_v1.metrics(query=json.dumps({
-        "view": "observations",
-        "metrics": [{"measure": "totalTokens", "aggregation": "sum"}],
-        "dimensions": [{"field": "tags"}, {"field": "traceId"}],
-        "filters": [],
-        "fromTimestamp": frm, "toTimestamp": to,
-    }))
-    return _rows_of(resp)
+    """Read bounded v2 observation pages; legacy cloud APIs now return 410.
+
+    Intent events and generations can be on different pages. Join by trace first,
+    then count generation usage once (including cached input tokens in total).
+    """
+    traces: dict[str, dict] = {}
+    cursor = None
+    seen_ids: set[str] = set()
+    seen_cursors: set[str] = set()
+    while True:
+        response = client.api.observations.get_many(
+            fields="core,basic,usage,metadata,trace_context",
+            from_start_time=datetime.fromisoformat(frm.replace("Z", "+00:00")),
+            to_start_time=datetime.fromisoformat(to.replace("Z", "+00:00")),
+            limit=1000, cursor=cursor,
+        )
+        for observation in response.data:
+            if observation.id in seen_ids:
+                continue
+            seen_ids.add(observation.id)
+            row = traces.setdefault(observation.trace_id, {
+                "traceId": observation.trace_id, "tags": [], "sum_totalTokens": 0,
+            })
+            for tag in observation.tags or []:
+                if tag not in row["tags"]:
+                    row["tags"].append(tag)
+            intent = (observation.metadata or {}).get("intent")
+            if intent:
+                tag = f"intent:{intent}"
+                if tag not in row["tags"]:
+                    row["tags"].append(tag)
+            if observation.type == "GENERATION":
+                row["sum_totalTokens"] += int((observation.usage_details or {}).get("total", 0))
+        cursor = response.meta.cursor
+        if not cursor:
+            break
+        if cursor in seen_cursors:
+            raise RuntimeError("Langfuse returned a repeated pagination cursor")
+        seen_cursors.add(cursor)
+    return list(traces.values())
 
 
 def _aggregate(rows: list[dict]) -> list[dict]:
@@ -64,9 +94,9 @@ def _aggregate(rows: list[dict]) -> list[dict]:
         if isinstance(tags, str):
             tags = [tags]
         intents = [t.removeprefix("intent:") for t in tags if str(t).startswith("intent:")]
-        if not intents:
-            continue   # 未打 intent tag 的老 trace 不计入
-        intent = intents[0]
+        if not intents and not row.get("sum_totalTokens"):
+            continue
+        intent = intents[0] if intents else "未归类"
         acc[intent]["tokens"] += int(float(row.get("sum_totalTokens") or 0))
         acc[intent]["traces"].add(row.get("traceId"))
     return sorted(

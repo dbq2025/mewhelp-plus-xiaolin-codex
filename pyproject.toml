@@ -30,7 +30,8 @@ dev = [
     "pytest>=9.1.1",
     "pytest-asyncio>=1.4.0",
 ]
-# ch10 训练/导出重依赖:主应用运行时不需要,uv run --group ml 按需装
+# ch10 上游可选依赖范围；本机训练由 scripts/ch10/requirements-ml.lock.txt
+# 和 install_ml.sh 管理独立环境，Makefile 使用 .local-ml/venv。
 ml = [
     "torch>=2.6",
     "transformers>=4.46",

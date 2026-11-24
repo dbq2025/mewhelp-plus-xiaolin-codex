@@ -2,6 +2,7 @@
 set -euo pipefail
 PROJECT_DIR="$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)"
 cd "$PROJECT_DIR"
+source scripts/ch10/env.sh
 export PATH="$HOME/.local/bin:$PATH"
 export PYTHONUTF8=1 UV_NO_SYNC=1
 BASE_URL=http://127.0.0.1:8000
@@ -27,6 +28,9 @@ if is_mewhelp; then
     echo "MewHelp on port 8000 is running from another checkout; stop it before starting this one" >&2
     exit 1
   fi
+  if [ -f data/ch10/onnx/model.onnx ]; then
+    .venv/bin/python -B scripts/ch10/service.py start
+  fi
   echo "MewHelp already running: $BASE_URL"
   .venv/bin/python scripts/win/processes.py --dry
   exit 0
@@ -34,6 +38,9 @@ fi
 if curl --max-time 3 -s -o /dev/null "$BASE_URL/"; then
   echo "Port 8000 is occupied by another service" >&2
   exit 1
+fi
+if [ -f data/ch10/onnx/model.onnx ]; then
+  .venv/bin/python -B scripts/ch10/service.py start
 fi
 
 if [ "${MEWHELP_NO_BROWSER:-0}" != "1" ]; then

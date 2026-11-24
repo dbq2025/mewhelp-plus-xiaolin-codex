@@ -7,10 +7,11 @@
 import asyncio
 import json
 import pathlib
+import argparse
 
 from app.core.llm import get_chat_model
 from app.core.taxonomy import TOPIC_NAMES
-from scripts.ch10.corpus_lib import split_dataset
+from scripts.ch10.corpus_lib import canonical_text, dedupe_for_split, split_dataset
 
 SRC = pathlib.Path("data/ch10/corpus_labeled.jsonl")
 OUT = pathlib.Path("data/ch10/dataset")
@@ -44,7 +45,7 @@ async def augment(samples: list[dict], concurrency: int = 8) -> list[dict]:
 
 def _dump(path: pathlib.Path, samples: list[dict]) -> None:
     path.write_text("\n".join(
-        json.dumps({"text": s["text"], "labels": s["labels"]}, ensure_ascii=False)
+        json.dumps(s, ensure_ascii=False)
         for s in samples), encoding="utf-8")
 
 
@@ -56,17 +57,30 @@ def _dist(name: str, samples: list[dict]) -> None:
     print(f"{name}({len(samples)} 条): " + " ".join(f"{k}={v}" for k, v in counts.items()))
 
 
-async def main() -> None:
+async def main(no_augment: bool = False) -> None:
     samples = [json.loads(l) for l in SRC.read_text(encoding="utf-8").splitlines() if l.strip()]
+    overrides_path = pathlib.Path(__file__).parent / "label_overrides.jsonl"
+    if overrides_path.exists():
+        overrides = {canonical_text(item["text"]): item["labels"] for item in
+                     (json.loads(line) for line in overrides_path.read_text(encoding="utf-8").splitlines() if line.strip())}
+        samples = [{**s, "labels": overrides.get(canonical_text(s["text"]), s["labels"])} for s in samples]
+    samples = dedupe_for_split(samples)
     train, val, test = split_dataset(samples)
-    aug = await augment(train)
-    seen = {s["text"] for s in samples}          # 变体撞上任何原句(含考题)就丢弃
-    train = train + [a for a in aug if a["text"] not in seen]
+    aug = [] if no_augment else await augment(train)
+    seen = {canonical_text(s["text"]) for s in samples}
+    for a in aug:
+        key = canonical_text(a["text"])
+        if key and key not in seen:
+            train.append(a)
+            seen.add(key)
     if SUPPLEMENT.exists():                       # 定向补数只进训练集
         sup = [json.loads(l) for l in SUPPLEMENT.read_text(encoding="utf-8").splitlines()
                if l.strip()]
-        train = train + [{**s, "origin": "supplement"} for s in sup
-                         if s["text"] not in seen]
+        for s in sup:
+            key = canonical_text(s["text"])
+            if key and key not in seen:
+                train.append({**s, "origin": "supplement"})
+                seen.add(key)
     OUT.mkdir(parents=True, exist_ok=True)
     for name, ds in (("train", train), ("val", val), ("test", test)):
         _dump(OUT / f"{name}.jsonl", ds)
@@ -74,4 +88,7 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--no-augment", action="store_true", help="先训练不增强的可复现基线，避免额外API调用")
+    args = parser.parse_args()
+    asyncio.run(main(no_augment=args.no_augment))

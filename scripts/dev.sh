@@ -6,6 +6,7 @@
 # 单入口拉起 FastAPI 应用(:8000);三组上游各自直连,没有网关进程
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/ch10/env.sh
 
 # Python 强制 UTF-8。中文 Windows 默认编码是 GBK,读本仓库里带中文的 markdown / jsonl
 # (知识库、评估集)会抛 UnicodeDecodeError。这个变量必须在 Python 启动前设好,写进 .env 太晚。

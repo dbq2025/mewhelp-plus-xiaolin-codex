@@ -7,7 +7,7 @@ import asyncio
 
 from pydantic import BaseModel, Field
 
-from app.core.llm import get_chat_model
+from app.core.llm import structured
 from app.core.taxonomy import LABEL2ID, terminology_table
 
 
@@ -31,16 +31,15 @@ PRELABEL_PROMPT = """你是电商客服主题标注员。对照下面这份 17 �
 
 
 async def prelabel_one(text: str) -> list[str]:
-    model = get_chat_model().with_structured_output(_Labeled)
+    model = structured(_Labeled, temperature=0)
     try:
         r: _Labeled = await model.ainvoke(
             PRELABEL_PROMPT.format(terminology=terminology_table(), text=text))
     except Exception as e:
-        # 失败要看得见:无声标「其他」会污染语料,还会把黄金样例闸的通过率无声拉低
-        print(f"[prelabel] 调用失败,兜底标「其他」: {text[:30]}… ({type(e).__name__}: {e})")
-        return ["其他"]
-    labels = [lb for lb in r.labels if lb in LABEL2ID]
-    return labels or ["其他"]
+        raise RuntimeError("预标失败，已停止生成语料；不得将调用失败标为其他") from e
+    if not r.labels or any(lb not in LABEL2ID for lb in r.labels):
+        raise ValueError("预标返回空标签或未知类目，已停止生成语料")
+    return list(dict.fromkeys(r.labels))
 
 
 async def prelabel_batch(texts: list[str], concurrency: int = 8) -> list[list[str]]:

@@ -4,6 +4,8 @@
 # 简历模版：jianli.xiaolinnote.com
 """ch10 语料纯函数:脱敏 / 去重 / 分层划分。"""
 from scripts.ch10.corpus_lib import dedupe, desensitize, split_dataset
+from scripts.ch10.corpus_lib import dedupe_for_split
+import pytest
 
 
 def test_desensitize_masks_sensitive_keeps_model_no():
@@ -50,3 +52,29 @@ def test_split_deterministic():
     a = split_dataset(_make_samples(), seed=42)
     b = split_dataset(_make_samples(), seed=42)
     assert a == b
+
+
+def test_duplicate_text_cannot_leak_between_splits():
+    with pytest.raises(ValueError, match="重复文本"):
+        split_dataset([{"text": "退货", "labels": ["退换货"]},
+                       {"text": " 退货 ", "labels": ["退换货"]}])
+
+
+@pytest.mark.parametrize("labels", [[], ["未知"]])
+def test_invalid_labels_rejected_before_split(labels):
+    with pytest.raises(ValueError, match="标签|类目"):
+        split_dataset([{"text": "问题", "labels": labels}])
+
+
+def test_punctuation_variants_are_grouped_before_split():
+    samples = [{"text": "快递到哪了？", "labels": ["物流"]},
+               {"text": "快递 到哪了?", "labels": ["物流"]}]
+    assert len(dedupe_for_split(samples)) == 1
+    with pytest.raises(ValueError):
+        split_dataset(samples)
+
+
+def test_conflicting_labels_of_same_sentence_require_review():
+    with pytest.raises(ValueError, match="标签冲突"):
+        dedupe_for_split([{"text": "尺寸多大？", "labels": ["尺码"]},
+                          {"text": "尺寸多大?", "labels": ["商品信息"]}])

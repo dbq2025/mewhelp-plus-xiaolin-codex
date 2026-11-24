@@ -1,12 +1,36 @@
 # MewHelp — 电商智能客服 Agent
 
-本机开发入口（2026-11-22 更新）：唯一源码与 Git 目录是
+本机开发入口（2026-11-24 更新）：唯一源码与 Git 目录是
 `F:\XiaoLinCoding-mewhelp-code`，在 WSL 中对应 `/mnt/f/XiaoLinCoding-mewhelp-code`。
 应用、MCP、测试均须在 WSL 中从这个目录执行；Windows 双击 `win-launcher/启动mewhelp.bat`。
 `.env` 和 `.venv` 是被 Git 忽略的 WSL 链接，复用 `/home/dbq/mewhelp` 中的配置和依赖；
 该旧目录只保留依赖、密钥、会话检查点以及兼容启动入口，不再用于编辑应用源码。
 Compose 项目名固定为 `mewhelp`，MySQL 使用宿主 3307，沿用已有数据卷。
+当前观测使用 Langfuse Cloud 日本区域，配置在被忽略的 `.env` 中，不需要启动本地观测容器。
+成本报表通过 Observations API v2 读取云端数据；旧版云端查询接口已不可用。
 `make` 默认不自动同步依赖；确需安装时在 WSL 中显式运行 `uv sync --locked`。
+
+分类器使用项目内独立训练环境 `.local-ml/venv`，不修改客服应用的 `.venv`。
+复建环境使用 `bash scripts/ch10/install_ml.sh`；若使用 Windows 代理，可在 WSL 中执行
+`WINDOWS_PROXY_PORT=7897 bash scripts/ch10/install_ml.sh`，代理只作用于本次安装进程。
+模型、语料位于 `data/ch10/`，训练依赖、下载缓存、临时文件、回滚副本和验收日志位于
+`.local-ml/`；这些大文件和本机产物均不进入 Git。先 `source scripts/ch10/env.sh`
+可确保后续 Python、Hugging Face、PyTorch 与 uv 的新缓存和临时文件留在本项目内。
+课程演示语料可用 `scripts/ch10/build_corpus.py --demo --target-per-class 200` 生成，
+再运行 `make ch10-label-audit`、`scripts/ch10/build_dataset.py --no-augment` 和
+`make ch10-data-check`。自动生成及自动复核不等于人工标注，测试分数不能直接代表真实业务效果。
+训练、评测、导出分别用 `make ch10-train`、`make ch10-eval`、`make ch10-export`；
+导出后 Windows 启停入口会一并管理本项目的分类器 `8110`，亦可单独使用
+`make classifier-up` / `make classifier-down`。模型产物缺失时不会将历史报告当成本机验收通过。
+重新训练、导出后用 `make classifier-down classifier-up` 载入新模型；启动器会检查在跑的
+ONNX 哈希与磁盘产物一致，拒绝把旧模型当作新部署。Windows 批处理使用 ASCII 提示避免
+`cmd.exe` 误解析 UTF-8 中文，入口文件名保留中文。
+
+2026-11-24 本机验收：课程演示数据完成 8 轮微调，335 条独立测试集 micro-F1 0.9613、
+macro-F1 0.9615，严/中档类别全部达到原定红线；ONNX 全测试集标签一致，不一致数 0。
+数据来源为模拟语料及课程补充样本，经过自动标签复核，未经人工全量审核；归一化文本
+无跨集合重叠不等于已排除语义改写泄漏，以上分数不能作为真实业务泛化效果。
+报告见 `data/ch10/reports/`，训练版本与数据哈希见 `data/ch10/model/training_manifest.json`。
 
 ```bash
 wsl -d Ubuntu-24.04
@@ -20,7 +44,9 @@ make dev
 > 本仓库用于记录基于 MewHelp 课程源码的个人学习与二次开发。
 > 初始提交保存接手时的源码及已有改造方案，后续个人改动通过独立提交记录。
 > [二次开发改造方案](docs/MewHelp-二次开发改造方案.md)目前是待实施计划，不代表功能已完成。
-> 以下保留课程项目说明；已有评测报告属于初始材料，本仓库尚未重新运行验证。
+> 以下保留课程项目说明。2026-11-24 已完成本机复验与兼容性修复；
+> 各报告是否属于本轮结果，以其生成时间、模型和数据版本为准。
+> 改造前恢复说明见 `docs/改造前基线与恢复.txt`，本机备份不进入 Git。
 
 《AI Agent 智能客服实战》的配套源码。一个能查订单物流、答政策 FAQ、走退款子流程、
 挖知识补库、还能微调一个主题分类器的完整客服系统。

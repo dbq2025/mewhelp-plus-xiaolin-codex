@@ -140,10 +140,20 @@ async def resume_turn(conversation_id: int, resume_value) -> dict:
         raise ConversationNotFound(conversation_id)
     config = {"configurable": {"thread_id": str(conversation_id)},
               "metadata": {"langfuse_session_id": str(conversation_id)}}
+    await _resume_observability(config)
     final = await get_graph().ainvoke(Command(resume=resume_value), config)
     await summarizer.maybe_schedule_summary(conversation_id)
     return {"conversation_id": conversation_id, "state": final,
             "interrupt": _interrupt_payload(final)}
+
+
+async def _resume_observability(config: dict) -> None:
+    """续跑不再经过意图节点，从暂停状态继承本轮意图到新 trace。"""
+    snapshot = await get_graph().aget_state(config)
+    intent = (snapshot.values or {}).get("intent")
+    if intent:
+        config["metadata"]["intent"] = intent
+        config["tags"] = [f"intent:{intent}"]
 
 
 async def _stream_events(cid: int, stream_source) -> AsyncIterator[dict]:
@@ -152,6 +162,8 @@ async def _stream_events(cid: int, stream_source) -> AsyncIterator[dict]:
     (前端点选后走 /api/actions/resume 续流)。"""
     config = {"configurable": {"thread_id": str(cid)},
               "metadata": {"langfuse_session_id": str(cid)}}
+    if isinstance(stream_source, Command):
+        await _resume_observability(config)
     actions: list = []
     async for mode, chunk in get_graph().astream(
         stream_source, config, stream_mode=["messages", "updates"],

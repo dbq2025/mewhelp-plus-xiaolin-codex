@@ -12,6 +12,8 @@
 """
 import json
 import pathlib
+import hashlib
+from functools import lru_cache
 from datetime import datetime
 
 import httpx
@@ -36,11 +38,22 @@ CLASSIFIER = "http://127.0.0.1:8110"
 LINEAGE = (
     ("corpus_raw.jsonl", "捞池", "低置信度问题池原始问法(标准化问法优先)", "ch10-corpus"),
     ("corpus_clean.jsonl", "脱敏去重", "去手机号/单号 → 去重 → LLM 修错别字 → 再去重", "ch10-corpus"),
-    ("corpus_labeled.jsonl", "预标 + 模拟补足", "LLM 预标真实问题,再按类补造到每类 100 条", "ch10-corpus"),
+    ("corpus_labeled.jsonl", "预标 + 模拟补足", "LLM 预标问题,再按类补足模拟语料；实际来源与数量以本轮产物为准", "ch10-corpus"),
 )
 SPLITS = (("train", "训练集(含增强与定向补数)"), ("val", "验证集(挑轮次 + 定阈值)"),
           ("test", "测试集(留出考卷,只在评测用一次)"))
 MODEL_TRIO = ("model.safetensors", "tokenizer.json", "threshold.json")
+
+
+@lru_cache(maxsize=8)
+def _artifact_digest(path: str, size: int, mtime_ns: int) -> str:
+    with open(path, "rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _digest(path: pathlib.Path) -> str:
+    stat = path.stat()
+    return _artifact_digest(str(path), stat.st_size, stat.st_mtime_ns)
 
 
 def _stat(path: pathlib.Path) -> dict:
@@ -61,6 +74,14 @@ def _stat(path: pathlib.Path) -> dict:
 def _load_report(name: str, make_target: str) -> dict:
     """读 reports/*.json;缺了就回 present=false 与该跑的 make 目标(页面据此提示重跑)。"""
     path = REPORTS / name
+    required = {
+        "eval_report.json": [MODEL / "model.safetensors", DATASET / "test.jsonl"],
+        "export_report.json": [ONNX / "model.onnx", ONNX / "tokenizer.json", ONNX / "threshold.json", ONNX / "labels.json"],
+        "threshold_scan.json": [MODEL / "threshold.json", DATASET / "val.jsonl"],
+    }.get(name, [])
+    if any(not artifact.exists() for artifact in required):
+        return {"present": False, "make": make_target,
+                "hint": f"历史报告对应的当前产物缺失，先跑 make {make_target}"}
     if not path.exists():
         return {"present": False, "make": make_target,
                 "hint": f"产物还没生成,先跑 make {make_target}"}
@@ -68,6 +89,14 @@ def _load_report(name: str, make_target: str) -> dict:
         data = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as e:
         return {"present": False, "make": make_target, "hint": f"产物解析失败:{e}"}
+    bindings = {
+        "eval_report.json": (("model_sha256", MODEL / "model.safetensors"), ("test_sha256", DATASET / "test.jsonl")),
+        "export_report.json": (("model_sha256", MODEL / "model.safetensors"), ("onnx_sha256", ONNX / "model.onnx")),
+        "threshold_scan.json": (("model_sha256", MODEL / "model.safetensors"), ("val_sha256", DATASET / "val.jsonl")),
+    }.get(name, ())
+    if any(not artifact.exists() or data.get(key) != _digest(artifact) for key, artifact in bindings):
+        return {"present": False, "make": make_target,
+                "hint": f"报告与当前模型/数据版本不一致，先跑 make {make_target}"}
     data["present"] = True
     data["make"] = make_target
     return data

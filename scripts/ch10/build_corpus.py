@@ -8,17 +8,18 @@ import asyncio
 import json
 import pathlib
 import random
+import argparse
 
 from pydantic import BaseModel
 
-from app.core.llm import get_chat_model
+from app.core.llm import get_chat_model, structured
 from app.core.taxonomy import LABEL2ID, TOPIC_CLASSES, terminology_table
 from app.db import repository
 from scripts.ch10.corpus_lib import dedupe, desensitize
 from scripts.ch10.prelabel import prelabel_batch
 
 OUT = pathlib.Path("data/ch10")
-TARGET_PER_CLASS = 100
+TARGET_PER_CLASS = 200
 SIM_BATCH = 20     # 单次造数条数,小批多次控质量
 
 CLEAN_PROMPT = """修正下面这句用户问题里的错别字和乱格式:不改语义、不改口语风格、不增删诉求,
@@ -32,7 +33,8 @@ class _SimItem(BaseModel):
     labels: list[str]
 
 
-class _SimBatch(BaseModel):
+class SimulatedQuestions(BaseModel):
+    """Return generated course demo questions and their topic labels."""
     items: list[_SimItem]
 
 
@@ -73,34 +75,37 @@ async def clean_texts(texts: list[str], concurrency: int = 8) -> list[str]:
 
 
 async def simulate(name: str, need: int) -> list[dict]:
-    model = get_chat_model().with_structured_output(_SimBatch)
+    model = structured(SimulatedQuestions, streaming=False)
     out: list[dict] = []
     misses = 0
     while len(out) < need and misses < 5:
         n = min(SIM_BATCH, need - len(out))
         try:
-            r: _SimBatch = await model.ainvoke(SIMULATE_PROMPT.format(
-                n=n, name=name, terminology=terminology_table()))
+            r: SimulatedQuestions = await model.ainvoke(SIMULATE_PROMPT.format(
+                n=n, name=name, terminology=terminology_table())
+                + "\n必须调用 SimulatedQuestions 工具返回 items。")
         except Exception as e:
             print(f"[simulate] {name} 一批失败({type(e).__name__}),重试(misses={misses + 1})")
             misses += 1
             continue
         got = 0
         for it in r.items:
-            labels = [lb for lb in it.labels if lb in LABEL2ID]
-            if name not in labels:
-                labels = [name] + labels
+            if not it.labels or name not in it.labels or any(lb not in LABEL2ID for lb in it.labels):
+                continue  # 拒收错误标签，不擅自补标签掩盖造数失败
+            labels = list(dict.fromkeys(it.labels))
             if it.text.strip():
                 out.append({"text": it.text.strip(), "labels": labels, "origin": "simulated"})
                 got += 1
         misses = misses + 1 if got == 0 else 0
+    if len(out) < need:
+        raise RuntimeError(f"{name} 造数不足：需要 {need} 条，仅获得 {len(out)} 条")
     return out[:need]
 
 
-async def main() -> None:
+async def main(demo: bool = False, target_per_class: int = TARGET_PER_CLASS) -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     # 1) 捞池(标准化问法优先)
-    pool = await repository.list_pool_texts()
+    pool = [] if demo else await repository.list_pool_texts()
     raw = [{"text": p["text"], "labels": [], "origin": "pool"} for p in pool]
     _dump(OUT / "corpus_raw.jsonl", raw)
     print(f"捞池 {len(raw)} 条")
@@ -118,18 +123,39 @@ async def main() -> None:
     for s in labeled:
         for lb in s["labels"]:
             counts[lb] += 1
-    for c in TOPIC_CLASSES:
-        need = TARGET_PER_CLASS - counts[c.name]
+    sem = asyncio.Semaphore(4)
+
+    async def generate(c):
+        need = target_per_class - counts[c.name]
         if need <= 0:
-            continue
-        sims = await simulate(c.name, need)
+            return []
+        cache = OUT / f"simulated_{LABEL2ID[c.name]}.jsonl"
+        if cache.exists():
+            cached = [json.loads(line) for line in cache.read_text(encoding="utf-8").splitlines() if line]
+            if len(cached) >= need and all(c.name in s["labels"] for s in cached):
+                return cached[:need]
+        async with sem:
+            sims = await simulate(c.name, need)
+            _dump(cache, sims)
+            print(f"{c.name}: 已生成并保存 {len(sims)} 条", flush=True)
+            return sims
+
+    batches = await asyncio.gather(*(generate(c) for c in TOPIC_CLASSES))
+    for sims in batches:
         labeled.extend(sims)
         for s in sims:
             for lb in s["labels"]:
                 counts[lb] += 1
-        print(f"{c.name}: 补造 {len(sims)} 条(当前 {counts[c.name]})")
     labeled = dedupe(labeled)
+    counts = {c.name: sum(c.name in s["labels"] for s in labeled) for c in TOPIC_CLASSES}
     _dump(OUT / "corpus_labeled.jsonl", labeled)
+    (OUT / "corpus_manifest.json").write_text(json.dumps({
+        "source": "course_demo_synthetic" if demo else "pool_and_synthetic",
+        "human_reviewed": False,
+        "target_per_class": target_per_class,
+        "total": len(labeled),
+        "note": "模拟数据仅用于课程训练验证，不代表真实业务泛化效果",
+    }, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"语料总量 {len(labeled)} 条;各类:{counts}")
     # 5) 抽审导出:真实池全量 + 每类模拟抽 5
     rng = random.Random(42)
@@ -151,4 +177,10 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--demo", action="store_true", help="仅课程模拟数据，不访问正式问题池")
+    parser.add_argument("--target-per-class", type=int, default=TARGET_PER_CLASS)
+    args = parser.parse_args()
+    if args.target_per_class < 1:
+        parser.error("--target-per-class must be positive")
+    asyncio.run(main(demo=args.demo, target_per_class=args.target_per_class))

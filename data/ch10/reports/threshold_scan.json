@@ -1,73 +1,75 @@
 {
-  "ran_at": "2026-07-28T18:24:06",
-  "val_size": 161,
+  "ran_at": "2026-11-24T11:26:15",
+  "val_size": 335,
   "scan": [
     {
       "threshold": 0.3,
-      "micro_f1": 0.9632,
-      "tp": 183,
-      "fp": 6,
-      "fn": 8
-    },
-    {
-      "threshold": 0.35,
-      "micro_f1": 0.963,
-      "tp": 182,
-      "fp": 5,
-      "fn": 9
-    },
-    {
-      "threshold": 0.4,
-      "micro_f1": 0.9681,
-      "tp": 182,
-      "fp": 3,
-      "fn": 9
-    },
-    {
-      "threshold": 0.45,
-      "micro_f1": 0.9707,
-      "tp": 182,
-      "fp": 2,
-      "fn": 9
-    },
-    {
-      "threshold": 0.5,
-      "micro_f1": 0.9707,
-      "tp": 182,
-      "fp": 2,
-      "fn": 9
-    },
-    {
-      "threshold": 0.55,
-      "micro_f1": 0.9651,
-      "tp": 180,
-      "fp": 2,
-      "fn": 11
-    },
-    {
-      "threshold": 0.6,
-      "micro_f1": 0.9596,
-      "tp": 178,
-      "fp": 2,
+      "micro_f1": 0.9688,
+      "tp": 482,
+      "fp": 18,
       "fn": 13
     },
     {
+      "threshold": 0.35,
+      "micro_f1": 0.9677,
+      "tp": 480,
+      "fp": 17,
+      "fn": 15
+    },
+    {
+      "threshold": 0.4,
+      "micro_f1": 0.9667,
+      "tp": 479,
+      "fp": 17,
+      "fn": 16
+    },
+    {
+      "threshold": 0.45,
+      "micro_f1": 0.9655,
+      "tp": 476,
+      "fp": 15,
+      "fn": 19
+    },
+    {
+      "threshold": 0.5,
+      "micro_f1": 0.9611,
+      "tp": 470,
+      "fp": 13,
+      "fn": 25
+    },
+    {
+      "threshold": 0.55,
+      "micro_f1": 0.9536,
+      "tp": 462,
+      "fp": 12,
+      "fn": 33
+    },
+    {
+      "threshold": 0.6,
+      "micro_f1": 0.9491,
+      "tp": 457,
+      "fp": 11,
+      "fn": 38
+    },
+    {
       "threshold": 0.65,
-      "micro_f1": 0.9482,
-      "tp": 174,
-      "fp": 2,
-      "fn": 17
+      "micro_f1": 0.9402,
+      "tp": 448,
+      "fp": 10,
+      "fn": 47
     },
     {
       "threshold": 0.7,
-      "micro_f1": 0.9366,
-      "tp": 170,
-      "fp": 2,
-      "fn": 21
+      "micro_f1": 0.929,
+      "tp": 438,
+      "fp": 10,
+      "fn": 57
     }
   ],
-  "best_threshold": 0.45,
-  "best_micro_f1": 0.9707,
-  "in_use_threshold": 0.45,
-  "consistent": true
+  "best_threshold": 0.3,
+  "best_micro_f1": 0.9688,
+  "in_use_threshold": 0.3,
+  "consistent": true,
+  "model_sha256": "e44e1df578d054399796e33787910d6c7e4b9b3ce28be521ac6e210c3a3bcdf4",
+  "val_sha256": "c40d8683b1e726828f809a69e1c4858d22070ec3de40950529855e69c91f442d"
 }

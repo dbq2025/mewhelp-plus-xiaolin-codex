@@ -10,6 +10,7 @@ import datetime as dt
 import json
 import pathlib
 import shutil
+import hashlib
 
 import numpy as np
 import onnxruntime as ort
@@ -32,6 +33,8 @@ def _write_report(checked: int, mismatch: int) -> None:
         "onnx_path": str(onnx_path),
         "onnx_bytes": onnx_path.stat().st_size if onnx_path.exists() else 0,
         "opset": 17,
+        "model_sha256": hashlib.sha256((MODEL_DIR / "model.safetensors").read_bytes()).hexdigest(),
+        "onnx_sha256": hashlib.sha256(onnx_path.read_bytes()).hexdigest() if onnx_path.exists() else None,
     }, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
@@ -68,6 +71,8 @@ def main() -> None:
     )
     tokenizer.save_pretrained(OUT)          # 带出 tokenizer.json 给轻运行时用
     shutil.copy(MODEL_DIR / "threshold.json", OUT / "threshold.json")
+    (OUT / "labels.json").write_text(json.dumps(
+        [model.config.id2label[i] for i in range(model.config.num_labels)], ensure_ascii=False), encoding="utf-8")
 
     # 一致性校验:测试集全量,ONNX 与 torch 的过线标签必须完全一致。
     # 参照模型必须重新加载:tracing 会把 transformers v5 masking_utils 的分支

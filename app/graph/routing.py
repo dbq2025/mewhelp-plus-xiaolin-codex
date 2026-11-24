@@ -14,7 +14,7 @@ INTENT_TO_ROUTE: dict[str, str] = {
     "其他": "fallback_script",
     "商品咨询": "knowledge",
     "退款退货": "refund_flow",
-    "售后": "refund_flow",
+    "售后": "business",  # 保修/维修只读查询不注入退款判定；退款退货独立分流。
     "人工": "business",   # ch08:明确要求建工单/转人工 → 主力 Agent 走 create_ticket 确认流
     "物流": "business",
     "订单": "business",
