@@ -1,4 +1,5 @@
 """Manage the classifier belonging to this checkout, without broad pkill."""
+import fcntl
 import json
 import hashlib
 import os
@@ -34,11 +35,27 @@ def healthy():
         return False
 
 
-def main(action):
+def project_pid():
     try:
         pid = int(PID.read_text())
+        if owns(pid):
+            return pid
     except (OSError, ValueError):
-        pid = None
+        pass
+    # A previous launcher may have lost or overwritten the pid file.
+    matches = [int(p.name) for p in Path("/proc").iterdir()
+               if p.name.isdigit() and owns(int(p.name))]
+    if len(matches) > 1:
+        raise RuntimeError("Multiple project classifiers found; check .local-ml/classifier.log")
+    if matches:
+        PID.write_text(str(matches[0]))
+        print(f"Recovered project classifier pid={matches[0]}", flush=True)
+        return matches[0]
+    return None
+
+
+def main(action):
+    pid = project_pid()
     if action == "stop":
         if pid and owns(pid):
             os.kill(pid, signal.SIGTERM)
@@ -86,4 +103,7 @@ def main(action):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    LOG.parent.mkdir(exist_ok=True)
+    with (LOG.parent / "classifier.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        main(sys.argv[1])
