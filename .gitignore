@@ -10,18 +10,12 @@ __pycache__/
 !.env.example
 .pytest_cache/
 .superpowers/
-data/*.db*
-data/*.sqlite*
 dev-notes/
 log/
 logs/
 *.pid
 data/ch10/*
 !data/ch10/reports
-
-# 运行日志:后台页发起的作业与 dev.sh 启动日志,本地产物不入库
-data/*.log
-data/ch04/*.log
 
 # 本机编辑器、系统文件与 Python 检查产物
 .idea/
@@ -34,3 +28,29 @@ Thumbs.db
 .coverage.*
 htmlcov/
 coverage.xml
+
+# 本机协作规则、进度和旧环境记录。共享规范见 docs/07、09、10。
+/AGENTS.md
+/docs/STATUS.md
+/docs/03-MewHelp启动与面试速查.md
+/docs/08-项目AGENTS与跨对话交接设计.md
+
+# 本地密钥、数据库副本及运行产物。保留 .env.example、SQL 和测试样本。
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*.log
+/data/**/*.db*
+/data/**/*.sqlite*
+/data/**/reports/local/
+
+# Java 构建输出与本机 Spring 配置，保留构建文件与 Wrapper。
+target/
+/java-backend/**/build/
+.gradle/
+*.class
+application-local.yml
+application-local.yaml
+application-local.properties
