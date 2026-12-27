@@ -13,92 +13,211 @@
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'><rect x='2' y='2' width='4' height='4' fill='%232b2632'/><rect x='10' y='2' width='4' height='4' fill='%232b2632'/><rect x='2' y='4' width='12' height='9' fill='%232b2632'/><rect x='3' y='3' width='2' height='3' fill='%23ff9f57'/><rect x='11' y='3' width='2' height='3' fill='%23ff9f57'/><rect x='3' y='5' width='10' height='7' fill='%23ff9f57'/><rect x='5' y='7' width='1' height='2' fill='%232b2632'/><rect x='10' y='7' width='1' height='2' fill='%232b2632'/><rect x='7' y='9' width='2' height='1' fill='%23ff8095'/></svg>" />
   <link rel="stylesheet" href="/static/acceptance.css" />
   <style>
-    .mods { margin-top: 16px; display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
-    .mod {
-      background: var(--cream); border: 4px solid var(--ink); box-shadow: var(--shadow);
-      padding: 12px 14px 14px; display: flex; flex-direction: column;
+    body {
+      --ink: #192d36;
+      --secondary: #526570;
+      --accent: #006b63;
+      --line: #dce5e8;
+      background: #f3f6f8;
+      font: 14px/1.5 "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      padding: 24px 24px 40px;
     }
-    .mod .head { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
-    .mod h3 { font-size: 15px; margin: 0; }
-    .mod .lede { color: #6d6478; font-size: 12px; line-height: 1.7; margin: 7px 0 0; }
-    .mod .headline {
-      margin: 10px 0 0; font-size: 13px; line-height: 1.7; background: var(--paper);
-      border: 2px solid var(--ink); padding: 7px 10px;
+    :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+    .topbar {
+      background: none; border: 0; box-shadow: none; padding: 0; gap: 10px;
     }
-    .mod .kpis { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
-    .mod .kpi {
-      border: 2px solid var(--ink); background: var(--paper); padding: 4px 9px; font-size: 11.5px;
-      min-width: 76px;
+    .topbar h1 { font-size: 23px; letter-spacing: 0; }
+    .topbar img { width: 36px; }
+    .refresh {
+      display: flex; align-items: center; gap: 8px; padding: 9px 16px;
+      border: 0; border-radius: 8px; font: inherit; font-weight: 600;
+      background: var(--accent); color: white; cursor: pointer;
     }
-    .mod .kpi b { display: block; font-size: 17px; line-height: 1.4; }
-    .mod .note { margin-top: 8px; font-size: 11.5px; color: #6d6478; line-height: 1.7; }
-    .mod .foot { margin-top: auto; padding-top: 12px; }
-    .pill.ok { background: var(--online); }
-    .pill.attention { background: var(--fur); }
-    .pill.error { background: var(--error); color: #fff; }
+    .refresh:hover { background: #00534c; }
+    .refresh:disabled { background: var(--secondary); cursor: wait; }
+
+    /* admin.js 在挂载时注入导航样式，仅在总览页调整外观。 */
+    .wrap .mh-nav .row {
+      background: none; border: 0; border-bottom: 1px solid var(--line);
+      box-shadow: none; gap: 4px 22px;
+    }
+    .wrap .mh-nav .row .brand { display: none; }
+    .wrap .mh-nav .row .grow { border: 0; }
+    .wrap .mh-nav .row a {
+      padding: 12px 0; border: 0; font-size: 14px; font-weight: 500; color: var(--secondary);
+    }
+    .wrap .mh-nav .row a:hover { color: var(--accent); text-decoration: underline; }
+    .wrap .mh-nav .row a.on {
+      color: var(--accent); background: none; font-weight: 700;
+      box-shadow: inset 0 -3px var(--accent);
+    }
+    .overview {
+      margin-top: 22px; background: white; border: 1px solid var(--line);
+      border-radius: 14px; overflow-wrap: anywhere;
+    }
+    .columns, .mod {
+      display: grid; grid-template-columns: minmax(0, 1fr) 116px 42% 76px;
+      gap: 16px; align-items: center; padding: 0 24px;
+    }
+    .columns {
+      min-height: 42px; background: #eaf0f2; border-radius: 14px 14px 0 0;
+      font-size: 13px; color: var(--secondary); font-weight: 600;
+    }
+    .columns span:last-child, .open { justify-self: end; }
+    .mod { min-height: 86px; padding-block: 12px; border-top: 1px solid var(--line); }
+    .mod:hover { background: #f7fbfa; }
+    .mod:last-child { border-radius: 0 0 14px 14px; }
+    .mod h2 { margin: 0; font-size: 17px; }
+    .mod p, .readout {
+      margin: 4px 0 0; font-size: 13px; color: var(--secondary);
+    }
+    .mod p { white-space: pre-line; }
+    .status {
+      display: inline-flex; align-items: center; justify-self: start; gap: 7px;
+      padding: 4px 10px; border-radius: 6px; font-weight: 600; font-size: 13px;
+      color: var(--secondary); background: #edf1f4;
+    }
+    .status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+    .status.ok { color: var(--accent); background: #e2f5ef; }
+    .status.attention { color: #914600; background: #fff0d6; }
+    .status.error { color: #b53636; background: #ffeded; }
+    .metrics {
+      margin: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px; font-variant-numeric: tabular-nums;
+    }
+    .metrics dt { color: var(--secondary); font-size: 13px; }
+    .metrics dd { margin: 2px 0 0; font-size: 19px; font-weight: 600; }
+    .open {
+      display: flex; align-items: center; min-height: 44px; gap: 8px;
+      color: var(--accent); font-weight: 600; text-decoration: none;
+    }
+    .open::after {
+      content: ""; width: 7px; height: 7px; border: solid currentColor;
+      border-width: 2px 2px 0 0; transform: rotate(45deg); margin-right: 4px;
+    }
+    .open:hover { text-decoration: underline; }
+    .notice { padding: 40px 18px; text-align: center; color: var(--secondary); }
+    .notice.error { color: #b53636; }
+    @media (max-width: 960px) {
+      body { padding: 16px; }
+      .wrap .mh-nav .row { gap: 0 16px; }
+      .columns { display: none; }
+      .mod {
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 14px 10px; padding: 18px; align-items: start;
+      }
+      .mod:first-child { border-top: 0; border-radius: 14px 14px 0 0; }
+      .metrics { align-self: center; }
+      .open { align-self: center; }
+    }
+    @media (max-width: 600px) {
+      body { padding: 14px 12px; }
+      .topbar { gap: 6px; }
+      .topbar h1 { font-size: 18px; }
+      .topbar img { width: 28px; }
+      .refresh { padding: 10px; }
+      .wrap .mh-nav .row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; }
+      .wrap .mh-nav .row a { justify-content: center; font-size: 13px; }
+      .overview { margin-top: 14px; }
+      .mod { padding: 16px 14px 8px; gap: 10px; }
+      .mod h2 { font-size: 16px; }
+      .metrics, .readout { grid-column: 1 / -1; }
+      .metrics { grid-template-columns: repeat(auto-fit, minmax(68px, 1fr)); gap: 8px; }
+      .metrics dd { font-size: 17px; }
+      .open { grid-column: 2; }
+    }
+    @media (max-width: 374px) {
+      .wrap .mh-nav .row { grid-template-columns: repeat(3, 1fr); }
+      .metrics { grid-template-columns: repeat(2, 1fr); }
+    }
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <div class="topbar">
-      <h1>后台管理</h1>
-      <span class="sub">知识库、检索评估、飞轮、分类器，几块后台都在这里，不用回终端</span>
+  <main class="wrap">
+    <header class="topbar">
+      <img id="cat" alt="" width="36" height="36" />
+      <h1>喵喵优选 · 客服总览</h1>
       <span class="spacer"></span>
-      <button class="btn" id="refreshBtn">刷新</button>
+      <button class="refresh" id="refreshBtn">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 4v6h-6M21 10a9 9 0 1 0-1 7"/>
+        </svg>刷新
+      </button>
+    </header>
+    <div class="overview">
+      <div class="columns" aria-hidden="true">
+        <span>服务模块</span><span>状态</span><span>关键读数</span><span>详情</span>
+      </div>
+      <div id="mods" aria-live="polite"></div>
     </div>
-
-    <div class="tip">
-      口径：<b>正常</b>这块是活的且没有待办；<b>要干活</b>有待办或两边数对不上；
-      <b>没数据</b>还没跑过，进去按一下就有；<b>读数失败</b>这块的依赖没起（mysql / Milvus /
-      嵌入上游 / 分类器 :8110），只影响它自己那张卡。
-    </div>
-
-    <div class="mods" id="mods"><div class="miss">加载中…</div></div>
-  </div>
+  </main>
 
   <div id="toast"></div>
   <script src="/static/admin.js"></script>
   <script src="/static/acceptance.js"></script>
   <script>
-    const LABEL = { ok: "正常", attention: "要干活", missing: "没数据", error: "读数失败" };
+    $("cat").src = document.querySelector('link[rel="icon"]').href;
+    const LABEL = { ok: "正常", attention: "待处理", missing: "暂无数据", error: "读取失败" };
+    const EMPTY = {
+      kb: "尚未录入知识块",
+      rageval: "暂无检索评估报告",
+      review: "尚无审核记录",
+      observability: "暂无成本、趋势和校准报告",
+      topics: "尚无已归类的问题",
+    };
+    const METRIC = { "最烧钱占比": "最高成本占比", "过闸": "验收通过", ":8110": "分类服务" };
+
+    function summary(m) {
+      if (m.status === "error") return "请刷新重试，或进入模块检查依赖";
+      if (m.status === "missing" && EMPTY[m.key]) return EMPTY[m.key];
+      const text = m.headline.replace("最烧钱", "成本最高").replace("九项全过闸", "九项验收全部通过")
+        .replace("条等着审", "条待审核").replaceAll(",", "，");
+      if (m.key === "kb" && m.note) return text + "\n" + m.note.replaceAll("=", " ");
+      if (m.key === "rageval" && m.note) return text + "\n" + m.note.split(";")[0].replace("上次跑于", "评估时间 ");
+      return text;
+    }
 
     function card(m) {
-      const box = el("div", "mod " + m.status);
-      const head = el("div", "head");
-      head.appendChild(el("h3", null, m.title));
-      head.appendChild(el("span", "spacer"));
-      head.appendChild(el("span", "pill " + m.status, LABEL[m.status] || m.status));
-      box.appendChild(head);
-      box.appendChild(el("p", "lede", m.lede));
-      box.appendChild(el("div", "headline", m.headline));
+      const box = el("section", "mod");
+      const info = el("div");
+      info.append(el("h2", null, m.title), el("p", null, summary(m)));
+      box.append(info, el("span", "status " + m.status, LABEL[m.status] || m.status));
+
       if (m.metrics.length) {
-        const kpis = el("div", "kpis");
+        const metrics = el("dl", "metrics");
         for (const k of m.metrics) {
-          const kpi = el("div", "kpi");
-          kpi.appendChild(el("b", null, k.value === null || k.value === undefined ? "—" : k.value));
-          kpi.appendChild(document.createTextNode(k.label));
-          kpis.appendChild(kpi);
+          const item = el("div");
+          item.append(el("dt", null, METRIC[k.label] || k.label), el("dd", null, k.value ?? "—"));
+          metrics.appendChild(item);
         }
-        box.appendChild(kpis);
+        box.appendChild(metrics);
+      } else {
+        box.appendChild(el("span", "readout", m.status === "error" ? "无法获取读数" : "暂无读数"));
       }
-      if (m.note) box.appendChild(el("div", "note", m.note));
-      const foot = el("div", "foot");
-      const a = el("a", "btn go", "进入 " + m.title + " →");
-      a.href = m.page;
-      foot.appendChild(a);
-      box.appendChild(foot);
+      const link = el("a", "open", "查看");
+      link.href = m.page;
+      link.setAttribute("aria-label", "查看" + m.title);
+      box.appendChild(link);
       return box;
     }
 
     async function load() {
       const box = $("mods");
+      const refresh = $("refreshBtn");
+      refresh.disabled = true;
+      box.replaceChildren(el("div", "notice", "正在读取模块数据…"));
       try {
-        const d = await api("/api/admin/overview");
-        box.textContent = "";
-        for (const m of d.modules) box.appendChild(card(m));
-      } catch (e) {
-        box.textContent = "";
-        box.appendChild(missingBox("取数失败：" + e.message));
+        const { modules } = await api("/api/admin/overview");
+        if (!Array.isArray(modules)) throw new Error("缺少模块列表");
+        if (!modules.length) {
+          box.replaceChildren(el("div", "notice", "暂无模块数据，请稍后刷新。"));
+          return;
+        }
+        box.replaceChildren(...modules.map(card));
+      } catch {
+        box.replaceChildren(el("div", "notice error", "总览读取失败，请刷新重试。仍可通过顶部导航进入各模块。"));
+      } finally {
+        refresh.disabled = false;
       }
     }
 
