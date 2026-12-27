@@ -1,3 +1,6 @@
+> **已归档 · M0–M4 已结束**　[面试演示与回归结果](M4.md) · [聊天页](../../../app/static/index.html) · [后台总览](../../../app/static/admin.html)
+> 下方为当时的开发计划，审批约定与启动语仅供回顾。后续开发以当前源码和新任务为准。
+
 # MewHelp 电商智能客服前端优化总计划
 
 使用原生 HTML、CSS、JavaScript 改造现有聊天页。面试时，顾客能从查物流自然地追问商品，再核对一份售后工单。面试官能看到系统何时调用工具、何时需要人确认，以及失败后用户能做什么。
@@ -18,7 +21,7 @@
 
 ## 为什么保留现有前端
 
-[FastAPI 路由](../../app/main.py) 已把 / 指向 [聊天页](../../app/static/index.html)，静态资源由 /static 提供。页面有完整的流式读取、历史回放、反馈和中断续跑逻辑。当前短板集中在信息层级、阅读和操作反馈。在这个范围内，引入框架会把上述逻辑和入口一起纳入迁移测试，视觉改进本身不依赖框架。
+[FastAPI 路由](../../../app/main.py) 已把 / 指向 [聊天页](../../../app/static/index.html)，静态资源由 /static 提供。页面有完整的流式读取、历史回放、反馈和中断续跑逻辑。当前短板集中在信息层级、阅读和操作反馈。在这个范围内，引入框架会把上述逻辑和入口一起纳入迁移测试，视觉改进本身不依赖框架。
 
 | 选择 | 收益 | 代价和控制办法 |
 |---|---|---|
@@ -31,8 +34,8 @@
 - HTML 在 app/static/index.html 调整布局和语义，保留关键 ID、署名、存储键及事件挂载点。聊天页不加后台入口。
 - CSS 新增 app/static/chat.css，仅聊天页引用。按基础变量、布局、消息、订单、弹窗、窄屏分段，不污染后台。
 - JavaScript 沿用内联脚本。保留 fetch、readSSEStream、Markdown 转义、反馈与引用逻辑。动态文本使用 textContent 或现有安全转义，不直接插入模型原文。M2 根据验证结果调整必要交互。
-- 不新建前端工程，不安装运行时依赖，不使用 CDN，不更换首页路由，不动数据库、后端接口、Agent 流程和启动器。保留 [静态测试](../../tests/test_static.py) 对聊天页和 11 个后台页面的检查。
-- [后台总览](../../app/static/admin.html) 独立打开。只有 M3 允许修改其局部样式和文案，保持 [公共导航](../../app/static/admin.js) 和 [共享 CSS](../../app/static/acceptance.css) 不变。
+- 不新建前端工程，不安装运行时依赖，不使用 CDN，不更换首页路由，不动数据库、后端接口、Agent 流程和启动器。保留 [静态测试](../../../tests/test_static.py) 对聊天页和 11 个后台页面的检查。
+- [后台总览](../../../app/static/admin.html) 独立打开。只有 M3 允许修改其局部样式和文案，保持 [公共导航](../../../app/static/admin.js) 和 [共享 CSS](../../../app/static/acceptance.css) 不变。
 
 ## 面试时看到什么
 
@@ -75,10 +78,10 @@
 
 ## 业务链路与风险
 
-1. 顾客问「订单 1001 的物流到哪了？」。页面发出 `POST /api/chat`，携带 user_id、message 和 conversation_id。[聊天接口](../../app/api/chat.py) 分批返回事件。前端按 delta 增量显示正文，tool 只代表工具调用，不能显示成查询成功。
-2. 有明确订单号时可能直接回答。收到 select_order 时用订单凭条续跑；普通 actions 也可展示相同凭条，但点击后是新提问。interrupt 可能没有 done，必须先保存会话号。继续请求沿用 [actions](../../app/api/actions.py) 的 `/api/actions/resume`，选单传 order_id，确认工单传 confirmed，两者都带会话号。
+1. 顾客问「订单 1001 的物流到哪了？」。页面发出 `POST /api/chat`，携带 user_id、message 和 conversation_id。[聊天接口](../../../app/api/chat.py) 分批返回事件。前端按 delta 增量显示正文，tool 只代表工具调用，不能显示成查询成功。
+2. 有明确订单号时可能直接回答。收到 select_order 时用订单凭条续跑；普通 actions 也可展示相同凭条，但点击后是新提问。interrupt 可能没有 done，必须先保存会话号。继续请求沿用 [actions](../../../app/api/actions.py) 的 `/api/actions/resume`，选单传 order_id，确认工单传 confirmed，两者都带会话号。
 3. 表单直接建单与中断确认是两条路径。提交结果不明时避免自动重试。退款工单只代表记录申请。历史回载仅有文本和有限动作，不能凭文本伪造可再次提交的卡片。
-4. [启动速查](../03-MewHelp启动与面试速查.md) 曾记录嵌入服务 401。该记录未在本轮复验，知识库仅在当天实测通过后演示。禁止展示密钥、真实个人信息或把模拟订单当线上交易。
+4. 本机《启动速查》（未随仓库发布） 曾记录嵌入服务 401。该记录未在本轮复验，知识库仅在当天实测通过后演示。禁止展示密钥、真实个人信息或把模拟订单当线上交易。
 
 ## 开发、审核和回退
 
@@ -92,4 +95,4 @@
 
 ## 新会话启动语
 
-> 先读全局和项目 AGENTS.md、docs/frontend-plan/README.md、docs/frontend-plan/M0.md。按原生 HTML、CSS、JavaScript 方案，只执行 M0。核对 before-ui-refresh（2298a89），保留已有改动。每个已完成里程碑均已授权自动本地提交，禁止推送。提交后汇报证据、提交号、风险和学习要点，等我审核后再进入下一阶段。
+> 先读全局和项目 AGENTS.md、docs/归档/frontend-plan/README.md、docs/归档/frontend-plan/M0.md。按原生 HTML、CSS、JavaScript 方案，只执行 M0。核对 before-ui-refresh（2298a89），保留已有改动。每个已完成里程碑均已授权自动本地提交，禁止推送。提交后汇报证据、提交号、风险和学习要点，等我审核后再进入下一阶段。
