@@ -37,6 +37,7 @@
       </header>
       <div id="messages" role="region" aria-label="聊天内容" tabindex="0"></div>
       <footer>
+        <button id="latest" type="button" hidden>↓ 回到最新</button>
         <div class="composer">
           <textarea id="input" rows="1" aria-label="输入问题或订单号" placeholder="输入问题或订单号…"></textarea>
           <button id="send" type="button" aria-label="发送">
@@ -72,8 +73,8 @@
   </template>
 
   <!-- ch05:建工单表单弹窗(点「建工单」弹出,选类别+填描述再提交) -->
-  <div class="modal-mask" id="ticketMask">
-    <div class="ticket-modal" role="dialog" aria-modal="true" aria-labelledby="ticketTitle">
+  <dialog class="modal-mask" id="ticketMask" aria-labelledby="ticketTitle">
+    <div class="ticket-modal">
       <h3 id="ticketTitle">创建工单</h3>
       <p class="sub">小喵会把问题登记成工单跟进处理</p>
       <div class="ticket-field">
@@ -89,18 +90,18 @@
         <label for="ticketDesc">反馈描述 <span class="req">*</span></label>
         <textarea id="ticketDesc" placeholder="请描述您遇到的问题…"></textarea>
       </div>
-      <div class="ticket-err" id="ticketErr"></div>
+      <div class="ticket-err" role="alert" id="ticketErr"></div>
       <div class="modal-actions">
         <button type="button" class="cancel" id="ticketCancel">取消</button>
         <button type="button" class="submit" id="ticketSubmit">提交工单</button>
       </div>
     </div>
-  </div>
+  </dialog>
 
-  <div class="modal-mask" id="refundMask">
-    <div class="ticket-modal" role="dialog" aria-modal="true" aria-labelledby="refundTitle">
+  <dialog class="modal-mask" id="refundMask" aria-labelledby="refundTitle">
+    <div class="ticket-modal">
       <h3 id="refundTitle">提交退款工单</h3>
-      <p class="sub">确认订单与退款原因后提交,小喵会为您登记退款申请</p>
+      <p class="sub">提交后仅登记退款申请，退款结果以审核为准。</p>
       <div class="ticket-field">
         <label for="refundOrder">订单号</label>
         <input id="refundOrder" type="text" readonly />
@@ -116,17 +117,17 @@
           <option value="其他">其他</option>
         </select>
       </div>
-      <div class="ticket-err" id="refundErr"></div>
+      <div class="ticket-err" role="alert" id="refundErr"></div>
       <div class="modal-actions">
         <button type="button" class="cancel" id="refundCancel">取消</button>
-        <button type="button" class="submit" id="refundSubmit">提交退款</button>
+        <button type="button" class="submit" id="refundSubmit">提交退款申请</button>
       </div>
     </div>
-  </div>
+  </dialog>
 
   <script>
     const SESSION_KEY = "mewhelp_session_id";      // 稳定用户标识,作 user_id
-    const CONV_KEY = "mewhelp_conversation_id";     // 当前会话 id,由后端 done 帧回传
+    const CONV_KEY = "mewhelp_conversation_id";     // done 或 interrupt 回传
     const CAT_SVG =
       '<svg viewBox="0 0 16 16" shape-rendering="crispEdges">' +
       '<rect x="2" y="2" width="4" height="4" fill="#2b2632"/>' +
@@ -162,16 +163,39 @@
       return id;
     }
 
-    function getConversationId() {
-      const v = localStorage.getItem(CONV_KEY);
-      return v ? Number(v) : null;
+    // localStorage 只负责刷新恢复，其他标签页切换会话不改变本页请求。
+    let currentId = Number(localStorage.getItem(CONV_KEY)) || null;
+    function syncActiveConversation() {
+      for (const btn of convListEl.querySelectorAll("[data-id]")) {
+        const active = Number(btn.dataset.id) === currentId;
+        btn.classList.toggle("active", active);
+        if (active) btn.setAttribute("aria-current", "true");
+        else btn.removeAttribute("aria-current");
+      }
     }
     function setConversationId(id) {
-      if (id != null) localStorage.setItem(CONV_KEY, String(id));
+      currentId = id;
+      if (id == null) localStorage.removeItem(CONV_KEY);
+      else localStorage.setItem(CONV_KEY, String(id));
+      syncActiveConversation();
     }
-    function clearConversationId() {
-      localStorage.removeItem(CONV_KEY);
+
+    const latest = document.getElementById("latest");
+    let following = true;
+    function jumpToLatest() {
+      following = true;
+      latest.hidden = true;
+      messagesEl.scrollTop = messagesEl.scrollHeight;
     }
+    function followReply() {
+      if (following) jumpToLatest();
+    }
+    latest.addEventListener("click", jumpToLatest);
+    messagesEl.addEventListener("scroll", () => {
+      hideCitePop();
+      following = messagesEl.scrollHeight - messagesEl.clientHeight - messagesEl.scrollTop < 40;
+      latest.hidden = following;
+    });
 
     function renderEmptyState() {
       const welcome = document.getElementById("welcome").content.cloneNode(true);
@@ -179,6 +203,7 @@
         chip.addEventListener("click", () => send(chip.textContent.trim()));
       }
       messagesEl.replaceChildren(welcome);
+      jumpToLatest();
     }
 
     function clearEmptyState() {
@@ -200,7 +225,6 @@
       bubble.className = "bubble";
       row.appendChild(bubble);
       messagesEl.appendChild(row);
-      messagesEl.scrollTop = messagesEl.scrollHeight;
       return bubble;
     }
 
@@ -208,12 +232,15 @@
       bubble.innerHTML = '<span class="typing" role="status">正在回复…</span>';
     }
 
+    // 流式生成锁住导航。读历史时只锁输入，仍可切到其他会话。
     function setBusy(busy) {
-      sendBtn.disabled = busy;
-      inputEl.disabled = busy;
-      newChatBtn.disabled = busy;
+      sendBtn.disabled = inputEl.disabled = newChatBtn.disabled = busy;
+      convListEl.inert = busy;
+      for (const group of messagesEl.querySelectorAll(".action-bar, .order-cards, .tc-btns")) {
+        group.inert = busy;
+      }
       messagesEl.setAttribute("aria-busy", String(busy));
-      if (!busy && !narrow.matches) inputEl.focus();
+      if (!busy && following && !narrow.matches && document.activeElement === document.body) inputEl.focus();
     }
 
     // ---------- 轻量 markdown 渲染(零依赖,先转义再解析,防注入) ----------
@@ -226,7 +253,7 @@
       s = s.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
       s = s.replace(/~~([^~]+)~~/g, "<del>$1</del>");
       // 仅允许 http(s) 链接,挡 javascript: 等
-      s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,
+      s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s"<>]+)\)/g,
         '<a href="$2" target="_blank" rel="noopener">$1</a>');
       return s;
     }
@@ -314,7 +341,7 @@
         '<div class="cite-pop-path">' + escapeHtml(c.section_path || "来源") + "</div>" +
         (c.question ? '<div class="cite-pop-q">' + escapeHtml(c.question) + "</div>" : "") +
         '<div class="cite-pop-a">' + escapeHtml(c.answer || "") + "</div>" +
-        '<div class="cite-pop-meta">来源编号 [' + c.n + "]" +
+        '<div class="cite-pop-meta">来源编号 [' + escapeHtml(String(c.n)) + "]" +
         (c.content_type ? " · " + escapeHtml(c.content_type) : "") + "</div>";
       pop.hidden = false;
       // 定位:角标下方,超出视口右/下边则回收
@@ -333,7 +360,7 @@
       const targets = [];
       let node;
       while ((node = walker.nextNode())) {
-        if (node.parentElement.classList.contains("cite")) continue;
+        if (node.parentElement.closest(".cite, a, code")) continue;
         if (/\[\d+\]/.test(node.nodeValue)) targets.push(node);
       }
       for (const textNode of targets) {
@@ -345,11 +372,15 @@
           const c = byN.get(m[1]);
           if (!c) continue;  // 非有效编号,保留原文
           if (m.index > last) frag.appendChild(document.createTextNode(textNode.nodeValue.slice(last, m.index)));
-          const sup = document.createElement("sup");
+          const sup = document.createElement("button");
+          sup.type = "button";
           sup.className = "cite";
           sup.textContent = "[" + m[1] + "]";
           sup.title = c.section_path || "查看来源";
-          sup.addEventListener("click", (e) => { e.stopPropagation(); showCitePop(sup, c); });
+          sup.addEventListener("click", (e) => {
+            e.stopPropagation();
+            if (citePop && !citePop.hidden && citePop.anchor === sup) hideCitePop();
+            else { showCitePop(sup, c); citePop.anchor = sup; } });
           frag.appendChild(sup);
           last = m.index + m[0].length;
         }
@@ -372,7 +403,7 @@
       down.type = "button"; down.className = "fb-btn"; down.innerHTML = THUMB_DOWN_SVG;
       down.setAttribute("aria-label", "这条回答没帮助");
       const done = document.createElement("span");
-      done.className = "fb-done"; done.hidden = true; done.textContent = "已反馈,谢谢~";
+      done.className = "fb-done"; done.hidden = true; done.setAttribute("role", "status");
       bar.append(up, down, done);
       // ch09:向上找这条回答之前最近的用户气泡,把该轮用户原话带给后端(👎 落池要用)
       function userQuestionBefore() {
@@ -385,20 +416,27 @@
         }
         return "";
       }
-      function give(chosen, other) {
-        if (bar.dataset.given) return;   // 一次性,点过不再变
-        bar.dataset.given = "1";
-        chosen.classList.add("active");  // 点亮选中的
-        other.classList.add("dim");      // 另一个淡出
-        up.disabled = true; down.disabled = true;
-        done.hidden = false;             // 显示"已反馈"
-        // ch09:反馈接后端——👎 落低置信度问题池进飞轮,👍 后端只记日志;失败静默,UI 行为不变
-        fetch("/api/feedback", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ conversation_id: getConversationId(),
-                                 rating: chosen === down ? "down" : "up",
-                                 question: userQuestionBefore() }),
-        }).catch(() => {});
+      async function give(chosen, other) {
+        if (chosen.disabled || !bubble.isConnected) return;
+        up.disabled = down.disabled = true;
+        done.hidden = false;
+        done.textContent = "发送中…";
+        try {
+          const resp = await fetch("/api/feedback", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            signal: AbortSignal.timeout(15000),
+            body: JSON.stringify({ conversation_id: currentId,
+                                   rating: chosen === down ? "down" : "up",
+                                   question: userQuestionBefore() }),
+          });
+          if (!resp.ok) throw new Error();
+          chosen.classList.add("active");
+          other.classList.add("dim");
+          done.textContent = "已反馈，谢谢";
+        } catch {
+          done.textContent = "未能确认反馈，请稍后重试";
+          up.disabled = down.disabled = false;
+        }
       }
       up.addEventListener("click", () => give(up, down));
       down.addEventListener("click", () => give(down, up));
@@ -420,14 +458,14 @@
         btn.type = "button";
         btn.className = "action-btn";
         if (a.type === "transfer_human") {
-          btn.textContent = "转人工";
+          btn.textContent = "转人工（演示）";
           btn.addEventListener("click", () => {
             btn.disabled = true;
             // 纯前端模拟:显示已转接 + 客服小猫问候(本章不接真人系统)
-            const sys = addRow("bot"); sys.textContent = "已转接人工客服";
+            const sys = addRow("bot"); sys.textContent = "模拟转接，未接入真人客服";
             const greet = addRow("bot");
             greet.textContent = "您好,我是客服小猫,请问有什么可以帮您的";
-            messagesEl.scrollTop = messagesEl.scrollHeight;
+            jumpToLatest();
           });
         } else if (a.type === "create_ticket") {
           btn.textContent = "建工单";
@@ -438,227 +476,157 @@
           // ch06:能退时 Agent 调 submit_refund 被拦成此动作,点开退款表单(订单号只读+原因下拉)
           btn.addEventListener("click", () => openRefundModal(btn, a.draft || {}));
         }
-        bar.appendChild(btn);
+        if (btn.textContent) bar.appendChild(btn);
       }
       if (bar.children.length) bubble.appendChild(bar);   // 只有订单卡时不留一条空按钮栏
     }
 
-    // ---------- ch05:建工单表单弹窗控制 ----------
-    const ticketMask = document.getElementById("ticketMask");
-    const ticketType = document.getElementById("ticketType");
-    const ticketDesc = document.getElementById("ticketDesc");
-    const ticketErr = document.getElementById("ticketErr");
-    const ticketSubmit = document.getElementById("ticketSubmit");
-    const ticketCancel = document.getElementById("ticketCancel");
-    let ticketTriggerBtn = null;  // 记住是哪个「建工单」按钮触发的,成功后置灰它
-
-    function openTicketModal(triggerBtn) {
-      ticketTriggerBtn = triggerBtn;
-      ticketType.value = "";          // 不预选,强制用户选
-      ticketDesc.value = "";          // 留空,用户自己写
-      ticketErr.textContent = "";
-      ticketSubmit.disabled = false;
-      ticketSubmit.textContent = "提交工单";
-      ticketMask.classList.add("open");
-      ticketDesc.focus();
-    }
-    function closeTicketModal() {
-      ticketMask.classList.remove("open");
-      ticketTriggerBtn = null;
-    }
-
-    ticketCancel.addEventListener("click", closeTicketModal);
-    // 点遮罩空白处 / Esc 关闭(取消不建单,建工单按钮保持可用可重开)
-    ticketMask.addEventListener("click", (e) => { if (e.target === ticketMask) closeTicketModal(); });
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && ticketMask.classList.contains("open")) closeTicketModal();
-    });
-
-    ticketSubmit.addEventListener("click", async () => {
-      const type = ticketType.value;
-      const desc = ticketDesc.value.trim();
-      if (!type) { ticketErr.textContent = "请选择反馈类别"; return; }
-      if (!desc) { ticketErr.textContent = "请填写反馈描述"; ticketDesc.focus(); return; }
-      ticketErr.textContent = "";
-      ticketSubmit.disabled = true;
-      ticketSubmit.textContent = "提交中…";
-      try {
-        const resp = await fetch("/api/actions/create-ticket", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            conversation_id: getConversationId(),
-            description: desc,
-            ticket_type: type,
-          }),
-        });
-        const data = await resp.json();
-        if (resp.ok) {
-          if (ticketTriggerBtn) ticketTriggerBtn.disabled = true;  // 建成后该气泡的按钮置灰
-          closeTicketModal();
-          addRow("bot").textContent = "工单已创建:" + data.ticket_no;
-          messagesEl.scrollTop = messagesEl.scrollHeight;
-        } else {
-          ticketErr.textContent = "工单创建失败,请稍后重试";
-          ticketSubmit.disabled = false;
-          ticketSubmit.textContent = "提交工单";
-        }
-      } catch (e) {
-        ticketErr.textContent = "工单创建失败,请稍后重试";
-        ticketSubmit.disabled = false;
-        ticketSubmit.textContent = "提交工单";
+    // 两种表单共用弹窗生命周期。收到明确校验错误才允许原地修改再提交。
+    const unknownTicket = "暂时无法确认工单结果，请先联系工作人员核实，避免重复提交。";
+    function setupForm(prefix, url, success, fields) {
+      const byId = suffix => document.getElementById(prefix + suffix);
+      const mask = byId("Mask"), submit = byId("Submit"), cancel = byId("Cancel"), error = byId("Err");
+      const label = submit.textContent;
+      const inputs = mask.querySelectorAll("select, textarea");
+      let trigger;
+      function lock(pending) {
+        mask.setAttribute("closedby", pending ? "none" : "closerequest");
+        submit.disabled = cancel.disabled = pending;
+        for (const field of inputs) field.disabled = pending;
+        submit.textContent = pending ? "提交中…" : label;
       }
-    });
-
-    // ---------- ch06:退款表单弹窗控制(订单号只读 + 固定类目原因下拉)----------
-    const refundMask = document.getElementById("refundMask");
-    const refundOrder = document.getElementById("refundOrder");
-    const refundReason = document.getElementById("refundReason");
-    const refundErr = document.getElementById("refundErr");
-    const refundSubmit = document.getElementById("refundSubmit");
-    const refundCancel = document.getElementById("refundCancel");
-    let refundTriggerBtn = null;
-
-    function openRefundModal(triggerBtn, draft) {
-      refundTriggerBtn = triggerBtn;
-      refundOrder.value = (draft && draft.order_id) || "";
-      refundReason.value = "";
-      refundErr.textContent = "";
-      refundSubmit.disabled = false;
-      refundSubmit.textContent = "提交退款";
-      refundMask.classList.add("open");
+      cancel.onclick = () => mask.close();
+      mask.onclick = e => { if (e.target === mask && !cancel.disabled) mask.close(); };
+      mask.oncancel = e => { if (cancel.disabled) e.preventDefault(); };
+      mask.onkeydown = e => {
+        if (e.key === "Escape" && cancel.disabled) e.preventDefault();
+      };
+      submit.onclick = async () => {
+        if (submit.disabled || !mask.open) return;
+        const values = fields(byId);
+        if (typeof values === "string") { error.textContent = values; return; }
+        error.textContent = "";
+        lock(true);
+        let result = unknownTicket;
+        try {
+          const resp = await fetch(url, {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            signal: AbortSignal.timeout(30000),
+            body: JSON.stringify({ conversation_id: currentId, ...values }),
+          });
+          if (resp.status === 422) {
+            lock(false);
+            error.textContent = "请核对填写内容后再提交";
+            return;
+          }
+          const data = await resp.json();
+          if (resp.ok && typeof data.ticket_no === "string" && data.ticket_no.trim()) {
+            result = success + data.ticket_no;
+          }
+        } catch { /* 断网也可能发生在写入之后，保留未知状态。 */ }
+        if (!trigger.isConnected) { mask.close(); return; }
+        trigger.disabled = true;
+        mask.close();
+        const row = addRow("bot");
+        row.textContent = result;
+        row.setAttribute("role", "status");
+        if (result === unknownTicket) row.classList.add("error");
+        jumpToLatest();
+        if (!narrow.matches) inputEl.focus();
+      };
+      return (btn, draft) => {
+        if (sendBtn.disabled || !btn.isConnected || btn.disabled) return;
+        trigger = btn;
+        btn.focus();
+        for (const field of inputs) field.value = "";
+        if (draft) byId("Order").value = draft.order_id || "";
+        error.textContent = "";
+        lock(false);
+        mask.showModal();
+        inputs[0].focus();
+      };
     }
-    function closeRefundModal() { refundMask.classList.remove("open"); refundTriggerBtn = null; }
-    refundCancel.addEventListener("click", closeRefundModal);
-    refundMask.addEventListener("click", (e) => { if (e.target === refundMask) closeRefundModal(); });
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && refundMask.classList.contains("open")) closeRefundModal();
+    const openTicketModal = setupForm("ticket", "/api/actions/create-ticket", "工单已创建，编号 ", field => {
+      const ticket_type = field("Type").value, description = field("Desc").value.trim();
+      if (!ticket_type) { field("Type").focus(); return "请选择反馈类别"; }
+      if (!description) { field("Desc").focus(); return "请填写反馈描述"; }
+      return { ticket_type, description };
     });
-    refundSubmit.addEventListener("click", async () => {
-      const reason = refundReason.value;
-      if (!reason) { refundErr.textContent = "请选择退款原因"; return; }
-      refundErr.textContent = "";
-      refundSubmit.disabled = true;
-      refundSubmit.textContent = "提交中…";
-      try {
-        const resp = await fetch("/api/actions/create-refund", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ conversation_id: getConversationId(),
-            order_id: refundOrder.value, reason }),
-        });
-        const data = await resp.json();
-        if (resp.ok) {
-          if (refundTriggerBtn) refundTriggerBtn.disabled = true;
-          closeRefundModal();
-          addRow("bot").textContent = "退款申请已提交:" + data.ticket_no;
-          messagesEl.scrollTop = messagesEl.scrollHeight;
-        } else {
-          refundErr.textContent = "退款提交失败,请稍后重试";
-          refundSubmit.disabled = false;
-          refundSubmit.textContent = "提交退款";
-        }
-      } catch (e) {
-        refundErr.textContent = "退款提交失败,请稍后重试";
-        refundSubmit.disabled = false;
-        refundSubmit.textContent = "提交退款";
-      }
+    const openRefundModal = setupForm("refund", "/api/actions/create-refund", "退款申请已登记，工单编号 ", field => {
+      const order_id = field("Order").value, reason = field("Reason").value;
+      if (!order_id) return "缺少订单号，请重新查询订单";
+      if (!reason) { field("Reason").focus(); return "请选择退款原因"; }
+      return { order_id, reason };
     });
+
+    function span(cls, text) {
+      const el = document.createElement("span");
+      el.className = cls;
+      el.textContent = text;
+      return el;
+    }
 
     // ---------- ch06:订单选择器卡片(interrupt 缺订单号 → 聊天流点选 → resume 续跑)----------
     // onPick 决定点完卡片干什么:ch06 是 resume 把图续跑下去;ch08 归属校验拒绝之后
     // 没有待续跑的图,点了就当用户重新问一句(见 pickThenAsk)。卡片长相只此一份。
     function renderOrderCards(bubble, orders, onPick) {
-      const intro = document.createElement("div");
-      intro.className = "bubble-text";
-      intro.textContent = orders.length ? "请选择您要处理的订单:" : "没有查到可选订单,请直接提供订单号。";
-      bubble.appendChild(intro);
+      const intro = document.createElement("p");
+      intro.className = "order-intro";
+      intro.textContent = orders.length ? "请选择要查询的订单" : "没有可选订单，请直接提供订单号。";
+      bubble.append(intro);
+      if (!orders.length) return;
       const wrap = document.createElement("div");
       wrap.className = "order-cards";
+      if (!onPick) wrap.dataset.resume = "";
       for (const o of orders) {
         const card = document.createElement("button");
         card.type = "button";
         card.className = "order-card";
-        card.innerHTML =
-          '<div class="oc-top">订单 ' + o.order_id + '</div>' +
-          '<div class="oc-mid">' + (o.product || "") + '</div>' +
-          '<div class="oc-bot">' + (o.status || "") + ' · ¥' + (o.amount ?? "") + '</div>';
-        card.addEventListener("click", async () => {
-          wrap.querySelectorAll(".order-card").forEach((c) => (c.disabled = true));
+        card.append(span("oc-product", o.product || "商品信息未提供"), span("oc-status", o.status || ""),
+                    span("oc-id", "订单号 " + o.order_id));
+        if (o.amount != null && String(o.amount).trim()) card.append(span("oc-amount", "¥" + o.amount));
+        card.disabled = !o.order_id;
+        card.onclick = () => {
+          if (sendBtn.disabled || card.disabled || !card.isConnected) return;
+          for (const option of wrap.children) option.disabled = true;
           card.classList.add("picked");
-          await (onPick || pickThenResume)(o);
-        });
-        wrap.appendChild(card);
+          card.querySelector(".oc-id").prepend("已选 · ");
+          (onPick || pickThenResume)(o);
+        };
+        wrap.append(card);
       }
-      bubble.appendChild(wrap);
-      messagesEl.scrollTop = messagesEl.scrollHeight;
+      bubble.append(wrap);
     }
 
-    // ch06:点完续跑图(有 interrupt 挂着)
-    async function pickThenResume(o) {
-      addRow("user").textContent = "选择订单 " + o.order_id;
-      const nb = addRow("bot");
-      setBusy(true);
-      try {
-        await streamInto(nb, () => fetch("/api/actions/resume", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ conversation_id: getConversationId(), order_id: o.order_id }),
-        }));
-      } catch (e) {
-        nb.className = "bubble error";
-        nb.textContent = "续跑失败,请稍后重试";
-      } finally {
-        setBusy(false);
-      }
+    function pickThenResume(o) {
+      runTurn("选择订单 " + o.order_id, { order_id: o.order_id });
     }
 
-    // ch08:归属校验拒绝之后给的出路。这轮已经答完了,没有图等着续跑,所以走正常发消息那条路
-    async function pickThenAsk(o) {
-      await send("查一下订单 " + o.order_id);
+    function pickThenAsk(o) {
+      send("查一下订单 " + o.order_id);
     }
 
-    // ---------- ch08:工单预览确认卡(interrupt confirm_ticket → 确认提交/取消 → resume 续跑)----------
     function renderTicketConfirm(bubble, preview) {
-      const intro = document.createElement("div");
-      intro.className = "bubble-text";
-      intro.textContent = "请确认工单信息:";
-      bubble.appendChild(intro);
-      const card = document.createElement("div");
+      const card = document.createElement("section");
       card.className = "ticket-confirm";
-      card.innerHTML =
-        '<div class="tc-title">📋 工单预览</div>' +
-        '<div class="tc-row"><span class="tc-label">工单类型</span><span>' + escapeHtml(preview.ticket_type || "咨询") + "</span></div>" +
-        '<div class="tc-row"><span class="tc-label">问题描述</span><span>' + escapeHtml(preview.description || "") + "</span></div>";
-      const btns = document.createElement("div");
-      btns.className = "tc-btns";
-      const mk = (text, confirmed, extraClass) => {
+      card.dataset.resume = "";
+      card.innerHTML = '<strong>请核对工单信息</strong><dl><dt>工单类型</dt><dd></dd>' +
+        '<dt>问题描述</dt><dd></dd></dl><div class="tc-btns"></div>';
+      const [type, desc] = card.querySelectorAll("dd");
+      type.textContent = preview.ticket_type || "未提供";
+      desc.textContent = preview.description || "未提供";
+      for (const confirmed of [true, false]) {
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.className = "action-btn" + (extraClass ? " " + extraClass : "");
-        btn.textContent = text;
-        btn.addEventListener("click", async () => {
-          btns.querySelectorAll("button").forEach((b) => (b.disabled = true));
-          card.classList.add("decided");
-          addRow("user").textContent = confirmed ? "确认提交工单" : "取消建单";
-          const nb = addRow("bot");
-          setBusy(true);
-          try {
-            await streamInto(nb, () => fetch("/api/actions/resume", {
-              method: "POST", headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ conversation_id: getConversationId(), confirmed }),
-            }));
-          } catch (e) {
-            nb.className = "bubble error";
-            nb.textContent = "续跑失败,请稍后重试";
-          } finally {
-            setBusy(false);
-          }
-        });
-        return btn;
-      };
-      btns.appendChild(mk("确认提交", true));
-      btns.appendChild(mk("取消", false, "tc-cancel"));
-      card.appendChild(btns);
-      bubble.appendChild(card);
-      messagesEl.scrollTop = messagesEl.scrollHeight;
+        btn.className = confirmed ? "action-btn primary" : "action-btn";
+        btn.textContent = confirmed ? "确认提交工单" : "取消建单";
+        btn.onclick = () => {
+          if (sendBtn.disabled || btn.disabled || !btn.isConnected) return;
+          runTurn(btn.textContent, { confirmed });
+        };
+        card.querySelector(".tc-btns").append(btn);
+      }
+      bubble.append(card);
     }
 
     // 读一条 SSE 流,按帧分发到 on.{delta,tool,citations,actions,interrupt};done 存 conversation_id;event: error 抛错
@@ -666,110 +634,123 @@
       if (!resp.ok || !resp.body) throw new Error("bad response");
       const reader = resp.body.getReader();
       const decoder = new TextDecoder();
-      let buffer = "";
+      let buffer = "", completed = false;
       while (true) {
         const { value, done } = await reader.read();
         if (done) break;
+        on.activity();
         buffer += decoder.decode(value, { stream: true });
-        const frames = buffer.split("\n\n");
+        const frames = buffer.split(/\r?\n\r?\n/);
         buffer = frames.pop() ?? "";
         for (const frame of frames) {
           if (frame.startsWith("event: error")) throw new Error("stream error");
           const line = frame.split("\n").find((l) => l.startsWith("data: "));
           if (!line) continue;
           const payload = line.slice(6);
-          if (payload === "[DONE]") return;
+          if (payload === "[DONE]") {
+            if (!completed) throw new Error("missing result");
+            return;
+          }
           const data = JSON.parse(payload);
           if (data.event === "tool") on.tool && on.tool(data.name);
           else if (data.event === "citations") on.citations && on.citations(data.items || []);
-          else if (data.event === "interrupt") {
-            if (data.conversation_id) setConversationId(data.conversation_id);  // 中断无 done 帧,靠这里记会话号供续跑
-            on.interrupt && on.interrupt(data);
+          else if (data.event === "interrupt" || data.event === "done") {
+            const cid = data.conversation_id;
+            if (!Number.isSafeInteger(cid) || cid <= 0 || (currentId && cid !== currentId)) throw new Error("invalid conversation");
+            setConversationId(cid);
+            completed = true;
+            if (data.event === "interrupt") on.interrupt(data);
           }
-          else if (data.event === "actions") on.actions && on.actions(data.items || []);
-          else if (data.event === "done") setConversationId(data.conversation_id);
-          else if (data.delta !== undefined) on.delta && on.delta(data.delta);
+          else if (data.event === "actions") on.actions(data.items || []);
+          else if (data.delta !== undefined) on.delta(data.delta);
         }
       }
+      if (!completed || buffer.trim()) throw new Error("incomplete stream");
     }
 
     // 把一次 SSE 流(/api/chat 首轮 或 /api/actions/resume 续跑)渲染进 bubble;
     // 遇 interrupt 按 kind 分发:select_order 渲染订单卡点选,confirm_ticket 渲染工单预览卡
     // (确认提交/取消),两者都在用户操作后开新气泡续跑。
-    async function streamInto(bubble, doFetch) {
-      showTyping(bubble);
-      let structured = false, textStarted = false, interrupted = false, raw = "";
-      let badgesEl = null, textEl = null, citations = [], actions = [];
-      function ensureStructure() {
-        if (structured) return;
-        bubble.innerHTML = "";
-        badgesEl = document.createElement("div");
-        badgesEl.className = "tool-badges";
-        textEl = document.createElement("div");
-        textEl.className = "bubble-text";
-        bubble.appendChild(badgesEl);
-        bubble.appendChild(textEl);
-        showTyping(textEl);
-        structured = true;
-      }
-      const resp = await doFetch();
-      await readSSEStream(resp, {
-        delta: (delta) => {
-          ensureStructure();
-          if (!textStarted) { textEl.innerHTML = ""; textStarted = true; }
-          raw += delta;
-          textEl.innerHTML = renderMarkdown(raw);
-          messagesEl.scrollTop = messagesEl.scrollHeight;
+    async function streamInto(bubble, doFetch, activity) {
+      const badges = document.createElement("div"), text = document.createElement("div");
+      badges.className = "tool-badges";
+      text.className = "bubble-text";
+      bubble.append(badges, text);
+      showTyping(text);
+      jumpToLatest();
+      let raw = "", citations = [], actions = [], interrupt;
+      await readSSEStream(await doFetch(), {
+        activity,
+        delta(chunk) {
+          raw += chunk;
+          text.innerHTML = renderMarkdown(raw);
+          followReply();
         },
-        tool: (toolName) => {
-          ensureStructure();
-          const b = document.createElement("div");
-          b.className = "tool-badge";
-          b.textContent = "调用工具 · " + toolName;
-          badgesEl.appendChild(b);
-          messagesEl.scrollTop = messagesEl.scrollHeight;
+        tool(name) {
+          badges.append(span("tool-badge", "调用工具 · " + name));
+          followReply();
         },
-        citations: (items) => { citations = items; },
-        actions: (items) => { actions = items; },
-        interrupt: (data) => {
-          interrupted = true;
-          if (!structured) { bubble.innerHTML = ""; structured = true; }
-          // ch08:中断按 kind 分发——select_order 弹订单卡,confirm_ticket 弹工单预览卡
-          if (data.kind === "confirm_ticket") renderTicketConfirm(bubble, data.preview || {});
-          else renderOrderCards(bubble, data.orders || []);
-        },
+        citations(items) { citations = items; },
+        actions(items) { actions = items; },
+        interrupt(data) { interrupt = data; },
       });
-      if (interrupted) return;
-      if (!textStarted) { ensureStructure(); textEl.innerHTML = ""; textEl.textContent = "(无回复)"; }
-      const atBottom = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 2;
-      if (textStarted && citations.length) decorateCitations(textEl, citations);
-      if (actions.length) renderActions(bubble, actions);
-      if (textStarted) addFeedbackBar(bubble);
-      if (atBottom) messagesEl.scrollTop = messagesEl.scrollHeight;
+      if (!raw) text.remove();
+      if (citations.length) decorateCitations(text, citations);
+      if (interrupt) {
+        if (interrupt.kind === "confirm_ticket") renderTicketConfirm(bubble, interrupt.preview || {});
+        else if (interrupt.kind === "select_order") renderOrderCards(bubble, interrupt.orders || []);
+        else throw new Error("unknown interrupt");
+      } else {
+        if (actions.length) renderActions(bubble, actions);
+        if (raw) addFeedbackBar(bubble);
+        else if (!actions.length) bubble.append("暂未收到回复，请稍后再问。");
+      }
     }
 
-    async function send(preset) {
+    // 新一轮开始后，上一轮的中断已不能代表当前图状态。
+    async function runTurn(message, resume) {
+      if (sendBtn.disabled) return;
+      setBusy(true);
+      for (const btn of messagesEl.querySelectorAll("[data-resume] button")) btn.disabled = true;
+      addRow("user").textContent = message;
+      const bubble = addRow("bot");
+      const controller = new AbortController();
+      let timer;
+      function activity() {
+        clearTimeout(timer);
+        timer = setTimeout(() => controller.abort(), 90000);
+      }
+      activity();
+      try {
+        const body = resume || { user_id: getUserId(), message };
+        await streamInto(bubble, () => fetch(resume ? "/api/actions/resume" : "/api/chat", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...body, conversation_id: currentId }),
+          signal: controller.signal,
+        }), activity);
+      } catch {
+        controller.abort();
+        bubble.querySelector(".typing")?.remove();
+        const error = span("error", resume?.confirmed ? unknownTicket :
+          "回复中断，内容可能不完整。请核对会话记录后再继续。");
+        error.setAttribute("role", "alert");
+        bubble.append(error);
+      } finally {
+        clearTimeout(timer);
+        followReply();
+        setBusy(false);
+        loadConversations();
+      }
+    }
+
+    function send(preset) {
       const message = (preset ?? inputEl.value).trim();
       if (!message || sendBtn.disabled) return;
       if (preset == null) {
         inputEl.value = "";
         autoGrow();
       }
-      addRow("user").textContent = message;
-      setBusy(true);
-      const bubble = addRow("bot");
-      try {
-        await streamInto(bubble, () => fetch("/api/chat", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ user_id: getUserId(), message, conversation_id: getConversationId() }),
-        }));
-      } catch (err) {
-        bubble.className = "bubble error";
-        bubble.textContent = "回复失败,请稍后重试";
-      } finally {
-        setBusy(false);
-        loadConversations();   // ch07:每轮后刷新侧栏(新会话入列/摘要标记更新)
-      }
+      return runTurn(message);
     }
 
     // ---------- ch07:会话侧栏(列表 / 切换 / 历史回载) ----------
@@ -798,12 +779,24 @@
       if (e.target === drawer) drawer.close();
     });
 
+    let listVersion = 0;
     async function loadConversations() {
+      const version = ++listVersion;
       try {
-        const r = await fetch("/api/conversations?user_id=" + encodeURIComponent(getUserId()));
-        if (!r.ok) return;
-        renderConvList((await r.json()).items || []);
-      } catch (e) { /* 侧栏失败不影响聊天 */ }
+        const r = await fetch("/api/conversations?user_id=" + encodeURIComponent(getUserId()), {
+          signal: AbortSignal.timeout(15000),
+        });
+        if (!r.ok) throw new Error();
+        const data = await r.json();
+        if (version === listVersion) renderConvList(data.items || []);
+      } catch {
+        if (version !== listVersion) return;
+        const retry = document.createElement("button");
+        retry.className = "conv-item";
+        retry.textContent = "会话列表加载失败，点击重试";
+        retry.onclick = loadConversations;
+        convListEl.replaceChildren(retry);
+      }
     }
 
     function renderConvList(items) {
@@ -815,12 +808,11 @@
         convListEl.appendChild(d);
         return;
       }
-      const current = getConversationId();
       for (const it of items) {
         const b = document.createElement("button");
         b.type = "button";
-        b.className = "conv-item" + (it.id === current ? " active" : "");
-        if (it.id === current) b.setAttribute("aria-current", "true");
+        b.dataset.id = it.id;
+        b.className = "conv-item";
         const preview = document.createElement("span");
         preview.className = "ci-preview";
         preview.textContent = it.preview || "未命名对话";
@@ -830,12 +822,13 @@
         meta.textContent = "会话 #" + it.id + (it.has_summary ? " · 已摘要" : "");
         b.append(preview, meta);
         b.addEventListener("click", () => {
-          if (sendBtn.disabled) return;
+          if (newChatBtn.disabled) return;
           drawer.close();
           switchConversation(it.id);
         });
         convListEl.appendChild(b);
       }
+      syncActiveConversation();
     }
 
     // 历史回载时补挂按钮:suggested_actions 不落库,但这两句话术是固定文案,
@@ -848,35 +841,52 @@
         actions: [{ type: "transfer_human" }, { type: "create_ticket", draft: {} }] },
     ];
 
+    let historyVersion = 0;
     async function switchConversation(cid) {
-      // 已是当前会话且聊天区有内容才跳过;页面刚刷新时聊天区是空的,点当前会话也要回载
-      if (cid === getConversationId() && messagesEl.querySelector(".row")) return;
+      if (newChatBtn.disabled || (cid === currentId && messagesEl.querySelector(".row"))) return;
+      const version = ++historyVersion;
+      hideCitePop();
       setConversationId(cid);
-      messagesEl.innerHTML = "";
+      sendBtn.disabled = inputEl.disabled = true;
+      const status = document.createElement("div");
+      status.className = "empty";
+      status.setAttribute("role", "status");
+      status.textContent = "正在加载会话 #" + cid + "…";
+      messagesEl.replaceChildren(status);
+      jumpToLatest();
       try {
-        const r = await fetch("/api/conversations/" + cid + "/messages");
-        if (r.ok) {
-          for (const m of ((await r.json()).items || [])) {
-            if (!m.content) continue;
-            if (m.role === "user") {
-              addRow("user").textContent = m.content;
-            } else {
-              const bubble = addRow("bot");
-              const textEl = document.createElement("div");
-              textEl.className = "bubble-text";
-              textEl.innerHTML = renderMarkdown(m.content);
-              bubble.appendChild(textEl);
-              const hit = REPLAY_ACTIONS.find((ra) => m.content.trim() === ra.text);
-              if (hit) renderActions(bubble, hit.actions);
-              addFeedbackBar(bubble);   // 反馈条(👍/👎)回载也要有,和直播轮一致
-            }
+        const r = await fetch("/api/conversations/" + cid + "/messages", { signal: AbortSignal.timeout(15000) });
+        if (!r.ok) throw new Error();
+        const { items } = await r.json();
+        if (version !== historyVersion) return;
+        for (const m of items) {
+          if (!m.content) continue;
+          if (m.role === "user") {
+            addRow("user").textContent = m.content;
+          } else {
+            const bubble = addRow("bot");
+            const text = document.createElement("div");
+            text.className = "bubble-text";
+            text.innerHTML = renderMarkdown(m.content);
+            bubble.append(text);
+            const hit = REPLAY_ACTIONS.find(ra => m.content.trim() === ra.text);
+            if (hit) renderActions(bubble, hit.actions);
+            addFeedbackBar(bubble);
           }
         }
-      } catch (e) { /* 历史加载失败仍可继续聊 */ }
-      if (!messagesEl.children.length) renderEmptyState();
-      messagesEl.scrollTop = messagesEl.scrollHeight;
-      loadConversations();   // 刷新 active 高亮
-      if (!narrow.matches) inputEl.focus();
+        if (status.isConnected) status.textContent = "会话 #" + cid + " 暂无消息，可以继续提问。";
+        jumpToLatest();
+        setBusy(false);
+      } catch {
+        if (version !== historyVersion) return;
+        status.textContent = "会话 #" + cid + " 加载失败，请重试或新建对话。";
+        const retry = document.createElement("button");
+        retry.className = "action-btn";
+        retry.textContent = "重新加载";
+        retry.onclick = () => switchConversation(cid);
+        status.append(retry);
+        messagesEl.replaceChildren(status);
+      }
     }
 
     function autoGrow() {
@@ -893,15 +903,18 @@
       }
     });
     newChatBtn.addEventListener("click", () => {
-      clearConversationId();          // 开新会话:丢弃当前 conversation_id(旧会话仍在侧栏可切回)
+      ++historyVersion;
+      hideCitePop();
+      setConversationId(null);
       renderEmptyState();
-      loadConversations();            // 清 active 高亮
+      setBusy(false);
       inputEl.focus();
     });
 
     getUserId();
-    renderEmptyState();
-    loadConversations();              // ch07:进页面先拉会话列表
+    if (currentId) switchConversation(currentId);
+    else renderEmptyState();
+    loadConversations();
     if (!narrow.matches) inputEl.focus();
   </script>
 </body>

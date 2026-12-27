@@ -57,7 +57,7 @@ h2 { font-size: 16px; }
   width: min(308px, 86vw); height: 100%; max-height: none;
   margin: 0; padding: 0; border: 0; color: inherit;
 }
-#history::backdrop, .modal-mask { background: rgb(15 36 45 / 36%); }
+#history::backdrop, .modal-mask::backdrop { background: rgb(15 36 45 / 36%); }
 #open-history, #close-history { display: none; width: 40px; height: 40px; place-items: center; border-radius: 8px; }
 #close-history { margin-left: auto; }
 
@@ -97,7 +97,13 @@ header .avatar { display: none; }
 .chip + .chip { border-top: 1px solid var(--line); }
 .chip svg { color: var(--accent); }
 .chip::after { content: "发送"; margin-left: auto; color: var(--accent); font-size: 14px; flex: none; }
-footer { width: calc(100% - 2 * var(--gutter)); padding: 10px 0 max(18px, env(safe-area-inset-bottom)); }
+footer { position: relative; width: calc(100% - 2 * var(--gutter)); padding: 10px 0 max(18px, env(safe-area-inset-bottom)); }
+#latest {
+  position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%);
+  background: white; color: var(--accent); border: 1px solid #bbd3d0;
+  box-shadow: 0 3px 12px #192d3614; padding: 6px 14px; border-radius: 20px; font-size: 14px;
+}
+#latest:hover { background: var(--tint); }
 .composer {
   display: flex; align-items: flex-end; gap: 10px; padding: 10px 10px 10px 18px;
   border: 1px solid #98adb4; border-radius: 18px;
@@ -148,7 +154,7 @@ footer { width: calc(100% - 2 * var(--gutter)); padding: 10px 0 max(18px, env(sa
 .bubble-text blockquote { padding-left: 14px; border-left: 3px solid var(--accent); color: var(--muted); }
 .bubble-text hr { border: none; border-top: 1px solid var(--line); }
 .bubble-text a, .cite, .cite-pop-path { color: var(--accent); }
-.cite { cursor: pointer; text-decoration: underline; }
+.cite { vertical-align: super; font-size: 14px; text-decoration: underline; }
 .cite-pop {
   position: fixed; z-index: 5; background: white; padding: 16px;
   max-height: 65vh; overflow: auto; overflow-wrap: anywhere;
@@ -163,19 +169,37 @@ footer { width: calc(100% - 2 * var(--gutter)); padding: 10px 0 max(18px, env(sa
 .fb-btn.dim { opacity: .5; }
 .fb-btn svg { display: block; width: 16px; height: 16px; stroke: none; fill: currentColor; }
 
-/* 保留原有选单、确认与表单结构 */
-.order-cards { display: grid; gap: 8px; margin-top: 10px; }
+/* 选单凭条与工单核对 */
+.order-intro { margin: 10px 0; }
+.order-cards, .ticket-confirm { max-width: 540px; margin-top: 12px; }
+.order-cards { display: grid; gap: 10px; }
 .order-card, .ticket-confirm {
-  text-align: left; padding: 14px; border: 1px solid var(--line); border-radius: 12px; min-width: 0;
+  text-align: left; padding: 14px 18px; border: 1px solid #c8d8db; border-radius: 12px; min-width: 0;
 }
-.order-card.picked { background: var(--tint); border-color: var(--accent); }
-.oc-top, .tc-title { font-weight: 600; }
-.oc-bot, .tc-label { color: var(--muted); }
-.tc-row { display: flex; gap: 10px; margin-top: 6px; }
-.tc-label { flex: none; }
-.modal-mask { position: fixed; inset: 0; z-index: 10; display: none; padding: 16px; overflow: auto; }
-.modal-mask.open { display: flex; }
-.ticket-modal { background: white; width: min(420px, 100%); margin: auto; padding: 20px; border-radius: 16px; }
+.order-card {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
+  align-items: baseline; gap: 4px 12px; font-variant-numeric: tabular-nums;
+}
+.oc-product, .oc-amount { font-weight: 600; }
+.oc-status, .oc-id { font-size: 14px; line-height: 22px; color: var(--muted); }
+.oc-status, .oc-amount { text-align: right; }
+.oc-status { color: var(--accent); }
+.order-card.picked, .order-card:hover:not(:disabled) { background: var(--tint); border-color: var(--accent); }
+.order-card.picked, .picked .oc-id { color: var(--accent); }
+.ticket-confirm dl {
+  display: grid; grid-template-columns: auto 1fr; gap: 8px 16px;
+  margin: 12px 0 0; padding-block: 12px; border-block: 1px dashed #c8d8db;
+}
+.ticket-confirm dt { color: var(--muted); font-size: 14px; }
+.ticket-confirm dd { margin: 0; white-space: pre-wrap; }
+.action-btn.primary:not(:disabled) { background: var(--accent); color: white; border-color: transparent; }
+.action-btn.primary:hover:not(:disabled) { background: #00534c; }
+.empty .action-btn { display: block; margin-top: 12px; }
+.modal-mask {
+  border: 0; color: inherit; border-radius: 16px; width: min(420px, 100% - 32px);
+  padding: 0; max-height: calc(100% - 32px);
+}
+.ticket-modal { padding: 20px; }
 .ticket-modal h3 { margin: 0 0 4px; }
 .ticket-field { margin-top: 14px; }
 .ticket-field :is(input,select,textarea) {
@@ -188,6 +212,8 @@ footer { width: calc(100% - 2 * var(--gutter)); padding: 10px 0 max(18px, env(sa
 
 @media (max-width: 760px) {
   :root { --gutter: 16px; }
+  .order-card, .ticket-confirm { padding: 12px; }
+  .tc-btns .action-btn { padding-inline: 10px; }
   .brand, header { height: 60px; }
   header { gap: 6px; }
   header .avatar { display: block; }
